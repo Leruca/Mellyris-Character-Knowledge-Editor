@@ -197,27 +197,32 @@ class KnowledgeApp(tk.Tk):
         if path.suffix.lower() == ".json":
             with path.open("w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
-            return
-        self.save_data_dir(path, data)
+            return [path]
+        return self.save_data_dir(path, data)
 
     def save_data_dir(self, path, data):
         entries_dir = path / ENTRY_DIR_NAME
         characters_dir = path / CHARACTER_DIR_NAME
         entries_dir.mkdir(parents=True, exist_ok=True)
         characters_dir.mkdir(parents=True, exist_ok=True)
-        self.save_items(entries_dir, data.get("entries", []))
-        self.save_items(characters_dir, data.get("characters", []))
+        saved = []
+        saved.extend(self.save_items(entries_dir, data.get("entries", [])))
+        saved.extend(self.save_items(characters_dir, data.get("characters", [])))
+        return saved
 
     def save_items(self, folder, items):
         expected = set()
+        saved = []
         for item in items:
             file_path = folder / f"{self.safe_filename(item['id'])}.json"
             expected.add(file_path.name)
             with file_path.open("w", encoding="utf-8") as f:
                 json.dump(item, f, ensure_ascii=False, indent=2)
+            saved.append(file_path)
         for old_file in folder.glob("*.json"):
             if old_file.name not in expected:
                 old_file.unlink()
+        return saved
 
     def safe_filename(self, item_id):
         return re.sub(r'[<>:"/\\|?*]+', "_", item_id)
@@ -252,6 +257,11 @@ class KnowledgeApp(tk.Tk):
 
     def show_save_success(self, item_id=None):
         messagebox.showinfo("保存成功", f"{self.saved_target_name(item_id)} 文件已更新！")
+
+    def show_save_all_success(self, saved_files):
+        names = [Path(path).name for path in saved_files]
+        message = "\n".join(names + [f"共 {len(names)} 个文件"])
+        messagebox.showinfo("全部保存成功", message)
 
     def apply_history_state(self, state):
         self.data = copy.deepcopy(state["data"])
@@ -302,7 +312,7 @@ class KnowledgeApp(tk.Tk):
 
         ttk.Button(toolbar, text="打开文件夹", command=self.open_folder).grid(row=0, column=0, padx=3)
         ttk.Button(toolbar, text="导入旧 JSON", command=self.open_file).grid(row=0, column=1, padx=3)
-        ttk.Button(toolbar, text="保存", command=self.save_current).grid(row=0, column=2, padx=3)
+        ttk.Button(toolbar, text="全部保存", command=self.save_current).grid(row=0, column=2, padx=3)
         ttk.Button(toolbar, text="另存文件夹", command=self.save_as).grid(row=0, column=3, padx=3)
         ttk.Button(toolbar, text="校验引用", command=self.validate_refs).grid(row=0, column=4, padx=3)
         self.path_label = ttk.Label(toolbar, text=str(self.data_path.resolve()))
@@ -1625,18 +1635,18 @@ class KnowledgeApp(tk.Tk):
         self.refresh_all()
 
     def save_current(self):
-        self.save_data()
-        self.show_save_success()
+        saved_files = self.save_data()
+        self.show_save_all_success(saved_files)
 
     def save_as(self):
         path = filedialog.askdirectory(title="另存到知识库文件夹")
         if not path:
             return
         self.data_path = Path(path)
-        self.save_data()
+        saved_files = self.save_data()
         self.clear_history()
         self.refresh_all()
-        self.show_save_success()
+        self.show_save_all_success(saved_files)
 
     def validate_refs(self):
         entry_ids = {x["id"] for x in self.data.get("entries", [])}
