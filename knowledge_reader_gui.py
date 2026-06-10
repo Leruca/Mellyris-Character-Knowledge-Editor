@@ -473,6 +473,7 @@ class KnowledgeApp(tk.Tk):
         self.path_label.configure(text=str(self.data_path.resolve()))
 
     def refresh_tree(self, tree, rows, search):
+        open_state = self.capture_tree_open_state(tree)
         tree.delete(*tree.get_children())
         nodes = {}
         search = search.strip().lower()
@@ -514,6 +515,33 @@ class KnowledgeApp(tk.Tk):
                     nodes[path] = tree.insert(parent, "end", text=f"▸ {part}", open=True, values=("category", path), tags=("category",))
                 parent = nodes[path]
             insert_row(row, parent)
+        self.restore_tree_open_state(tree, open_state)
+
+    def capture_tree_open_state(self, tree):
+        state = {}
+
+        def walk(node):
+            values = tree.item(node, "values")
+            if values:
+                state[tuple(values)] = bool(tree.item(node, "open"))
+            for child in tree.get_children(node):
+                walk(child)
+
+        for root in tree.get_children():
+            walk(root)
+        return state
+
+    def restore_tree_open_state(self, tree, state):
+        def walk(node):
+            values = tree.item(node, "values")
+            key = tuple(values) if values else None
+            if key in state:
+                tree.item(node, open=state[key])
+            for child in tree.get_children(node):
+                walk(child)
+
+        for root in tree.get_children():
+            walk(root)
 
     def effective_level(self, row, row_by_id=None, seen=None):
         parent_id = row.get("parent", "")
