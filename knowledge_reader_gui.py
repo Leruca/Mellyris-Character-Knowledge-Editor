@@ -843,31 +843,37 @@ class KnowledgeApp(tk.Tk):
         if not affected:
             return
         self.push_undo_state()
+        self.apply_category_prefix(kind, old_path, new_path)
+        self.save_data()
+        self.refresh_for_kind(kind)
+        self.status_var.set(f"分类已移动：{old_path} → {new_path}")
+
+    def apply_category_prefix(self, kind, old_path, new_path):
+        prefix = old_path + "/"
         for item in self.rows_for_kind(kind):
             category = item.get("category", "")
             if category == old_path:
                 item["category"] = new_path
             elif category.startswith(prefix):
                 item["category"] = new_path + category[len(old_path):]
-        self.save_data()
-        self.refresh_for_kind(kind)
-        self.status_var.set(f"分类已移动：{old_path} → {new_path}")
 
     def start_tree_drag(self, event, tree, kind):
         node = tree.identify_row(event.y)
         if node:
-            self.drag_info = {"tree": tree, "kind": kind, "node": node}
-            self.status_var.set(f"正在拖动：{self.drag_label(tree, node)}")
+            nodes = self.drag_source_nodes(tree, node)
+            self.drag_info = {"tree": tree, "kind": kind, "node": node, "nodes": nodes}
+            self.status_var.set(f"正在拖动：{self.drag_source_label(tree, nodes)}")
 
     def update_tree_drag(self, event, tree, kind):
         if not self.drag_info or self.drag_info.get("tree") is not tree:
             return
         target = tree.identify_row(event.y)
         self.set_drag_target(tree, target)
+        sources = self.drag_info.get("nodes", [self.drag_info["node"]])
         if target:
-            self.status_var.set(f"正在拖动：{self.drag_label(tree, self.drag_info['node'])} → {self.drop_target_label(tree, target, kind)}")
+            self.status_var.set(f"正在拖动：{self.drag_source_label(tree, sources)} → {self.drop_target_label(tree, target, kind)}")
         else:
-            self.status_var.set(f"正在拖动：{self.drag_label(tree, self.drag_info['node'])} → 空白")
+            self.status_var.set(f"正在拖动：{self.drag_source_label(tree, sources)} → 空白")
 
     def set_drag_target(self, tree, target):
         if self.drag_target and tree.exists(self.drag_target):
@@ -886,17 +892,67 @@ class KnowledgeApp(tk.Tk):
         if not self.drag_info or self.drag_info.get("tree") is not tree:
             return
         source = self.drag_info["node"]
+        sources = self.drag_info.get("nodes", [source])
         target = tree.identify_row(event.y)
         self.drag_info = None
         self.clear_drag_target(tree)
         if not source or not target or source == target:
             self.status_var.set("拖动已取消")
             return
-        self.status_var.set(f"拖动：{self.drag_label(tree, source)} → {self.drag_label(tree, target)}")
+        sources = self.normalize_drag_sources(tree, sources)
+        if not sources:
+            self.status_var.set("拖动已取消")
+            return
+        if target in sources:
+            self.status_var.set("拖动已取消：目标包含在选中项中")
+            return
+        source = sources[0]
+        self.status_var.set(f"拖动：{self.drag_source_label(tree, sources)} → {self.drag_label(tree, target)}")
+        if len(sources) > 1:
+            self.move_nodes(tree, sources, target, kind)
+            return
         if self.tree_node_type(tree, source) == "category":
             self.move_category(tree, source, target, kind)
         elif self.tree_node_type(tree, source) == "item":
             self.move_item(tree, source, target, kind)
+
+    def drag_source_nodes(self, tree, node):
+        selected = [x for x in tree.selection() if tree.exists(x)]
+        if node in selected:
+            return selected
+        return [node]
+
+    def normalize_drag_sources(self, tree, sources):
+        existing = []
+        seen = set()
+        for node in sources:
+            if node and tree.exists(node) and node not in seen:
+                existing.append(node)
+                seen.add(node)
+        category_paths = [
+            self.tree_category_path(tree, node)
+            for node in existing
+            if self.tree_node_type(tree, node) == "category"
+        ]
+        normalized = []
+        for node in existing:
+            if self.tree_node_type(tree, node) == "category":
+                path = self.tree_category_path(tree, node)
+                if any(path.startswith(other + "/") for other in category_paths if other and other != path):
+                    continue
+            else:
+                item = self.lookup_id(node)
+                item_category = item.get("category", "") if item else ""
+                if any(item_category == path or item_category.startswith(path + "/") for path in category_paths if path):
+                    continue
+            normalized.append(node)
+        return normalized
+
+    def drag_source_label(self, tree, nodes):
+        nodes = self.normalize_drag_sources(tree, nodes)
+        if len(nodes) == 1:
+            return self.drag_label(tree, nodes[0])
+        return f"{len(nodes)} 个选中项"
 
     def drag_label(self, tree, node):
         if not node:
@@ -923,19 +979,23 @@ class KnowledgeApp(tk.Tk):
         old_path = self.tree_category_path(tree, source)
         if not old_path:
             return
+        new_path = self.category_drop_path(tree, old_path, target, kind)
+        if new_path is None:
+            return
+        if new_path != old_path and not new_path.startswith(old_path + "/"):
+            self.replace_category_prefix(kind, old_path, new_path)
+
+    def category_drop_path(self, tree, old_path, target, kind):
         name = old_path.split("/")[-1]
         if self.tree_node_type(tree, target) == "category":
             target_path = self.tree_category_path(tree, target)
-            new_path = f"{target_path}/{name}" if target_path else name
-        else:
-            if kind == "character":
-                self.status_var.set("角色不能作为目录；分类只能拖到其他分类下。")
-                return
-            target_item = self.lookup_id(target)
-            target_path = target_item.get("category", "") if target_item else ""
-            new_path = f"{target_path}/{name}" if target_path else name
-        if new_path != old_path and not new_path.startswith(old_path + "/"):
-            self.replace_category_prefix(kind, old_path, new_path)
+            return f"{target_path}/{name}" if target_path else name
+        if kind == "character":
+            self.status_var.set("角色不能作为目录；分类只能拖到其他分类下。")
+            return None
+        target_item = self.lookup_id(target)
+        target_path = target_item.get("category", "") if target_item else ""
+        return f"{target_path}/{name}" if target_path else name
 
     def move_item(self, tree, source, target, kind):
         item = self.lookup_id(source)
@@ -944,22 +1004,10 @@ class KnowledgeApp(tk.Tk):
         old_category = item.get("category", "")
         old_parent = item.get("parent", "")
         old_level = item.get("level", 1)
-        if self.tree_node_type(tree, target) == "category":
-            new_category = self.tree_category_path(tree, target)
-            new_parent = ""
-            new_level = old_level
-        else:
-            if kind == "character":
-                self.status_var.set("角色不能拖到角色下作为子角色；请拖到分类目录中。")
-                return
-            target_item = self.lookup_id(target)
-            if not target_item:
-                return
-            new_category = target_item.get("category", item.get("category", "未分类"))
-            new_parent = target
-            new_level = old_level
-            if kind == "entry":
-                new_level = self.level_from_parent(target, fallback=item.get("level", 1))
+        change = self.item_move_change(tree, source, target, kind)
+        if not change:
+            return
+        new_category, new_parent, new_level = change
         if old_category == new_category and old_parent == new_parent and old_level == new_level:
             return
         self.push_undo_state()
@@ -969,6 +1017,60 @@ class KnowledgeApp(tk.Tk):
         self.save_data()
         self.refresh_for_kind(kind)
         self.status_var.set(f"已移动到：{item.get('category', '')}" + (f" / parent={item.get('parent')}" if item.get("parent") else ""))
+
+    def item_move_change(self, tree, source, target, kind):
+        item = self.lookup_id(source)
+        if not item:
+            return None
+        old_level = item.get("level", 1)
+        if self.tree_node_type(tree, target) == "category":
+            return self.tree_category_path(tree, target), "", old_level
+        if kind == "character":
+            self.status_var.set("角色不能拖到角色下作为子角色；请拖到分类目录中。")
+            return None
+        target_item = self.lookup_id(target)
+        if not target_item:
+            return None
+        new_category = target_item.get("category", item.get("category", "未分类"))
+        new_parent = target
+        new_level = self.level_from_parent(target, fallback=item.get("level", 1)) if kind == "entry" else old_level
+        return new_category, new_parent, new_level
+
+    def move_nodes(self, tree, sources, target, kind):
+        changes = []
+        category_moves = []
+        sources = self.normalize_drag_sources(tree, sources)
+        for source in sources:
+            if self.tree_node_type(tree, source) == "category":
+                old_path = self.tree_category_path(tree, source)
+                new_path = self.category_drop_path(tree, old_path, target, kind)
+                if not old_path or new_path is None:
+                    continue
+                if new_path == old_path or new_path.startswith(old_path + "/"):
+                    continue
+                category_moves.append((old_path, new_path))
+            elif self.tree_node_type(tree, source) == "item":
+                item = self.lookup_id(source)
+                change = self.item_move_change(tree, source, target, kind)
+                if not item or not change:
+                    continue
+                new_category, new_parent, new_level = change
+                old_state = (item.get("category", ""), item.get("parent", ""), item.get("level", 1))
+                if old_state != (new_category, new_parent, new_level):
+                    changes.append((item, new_category, new_parent, new_level))
+        if not category_moves and not changes:
+            self.status_var.set("没有可移动的选中项")
+            return
+        self.push_undo_state()
+        for old_path, new_path in category_moves:
+            self.apply_category_prefix(kind, old_path, new_path)
+        for item, new_category, new_parent, new_level in changes:
+            item["category"] = new_category
+            item["parent"] = new_parent
+            item["level"] = new_level
+        self.save_data()
+        self.refresh_for_kind(kind)
+        self.status_var.set(f"已批量移动 {len(category_moves) + len(changes)} 个选中项")
 
     def all_categories(self):
         categories = set()
