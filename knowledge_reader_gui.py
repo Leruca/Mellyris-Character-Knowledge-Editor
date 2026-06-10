@@ -242,14 +242,16 @@ class KnowledgeApp(tk.Tk):
         self.undo_stack.clear()
         self.redo_stack.clear()
 
-    def saved_target_name(self):
+    def saved_target_name(self, item_id=None):
+        if item_id:
+            return f"{self.safe_filename(item_id)}.json"
         path = Path(self.data_path)
         if path.suffix.lower() == ".json":
             return path.name
         return path.name or str(path)
 
-    def show_save_success(self):
-        messagebox.showinfo("保存成功", f"{self.saved_target_name()} 文件已更新！")
+    def show_save_success(self, item_id=None):
+        messagebox.showinfo("保存成功", f"{self.saved_target_name(item_id)} 文件已更新！")
 
     def apply_history_state(self, state):
         self.data = copy.deepcopy(state["data"])
@@ -1357,7 +1359,7 @@ class KnowledgeApp(tk.Tk):
         self.selected_entry_id = entry_id
         self.save_data()
         self.refresh_entries()
-        self.show_save_success()
+        self.show_save_success(entry_id)
 
     def delete_entry(self):
         if not self.selected_entry_id:
@@ -1496,7 +1498,7 @@ class KnowledgeApp(tk.Tk):
         self.save_data()
         self.refresh_characters()
         self.refresh_output_combo()
-        self.show_save_success()
+        self.show_save_success(character_id)
 
     def delete_character(self):
         if not self.selected_character_id:
