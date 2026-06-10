@@ -191,33 +191,39 @@ class KnowledgeApp(tk.Tk):
         with path.open("r", encoding="utf-8-sig") as f:
             return json.load(f)
 
-    def save_data(self, path=None, data=None):
+    def save_data(self, path=None, data=None, only_changed=False):
         path = path or self.data_path
         data = data or self.data
         if path.suffix.lower() == ".json":
+            text = json.dumps(data, ensure_ascii=False, indent=2)
+            if only_changed and path.exists() and path.read_text(encoding="utf-8-sig") == text:
+                return []
             with path.open("w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+                f.write(text)
             return [path]
-        return self.save_data_dir(path, data)
+        return self.save_data_dir(path, data, only_changed=only_changed)
 
-    def save_data_dir(self, path, data):
+    def save_data_dir(self, path, data, only_changed=False):
         entries_dir = path / ENTRY_DIR_NAME
         characters_dir = path / CHARACTER_DIR_NAME
         entries_dir.mkdir(parents=True, exist_ok=True)
         characters_dir.mkdir(parents=True, exist_ok=True)
         saved = []
-        saved.extend(self.save_items(entries_dir, data.get("entries", [])))
-        saved.extend(self.save_items(characters_dir, data.get("characters", [])))
+        saved.extend(self.save_items(entries_dir, data.get("entries", []), only_changed=only_changed))
+        saved.extend(self.save_items(characters_dir, data.get("characters", []), only_changed=only_changed))
         return saved
 
-    def save_items(self, folder, items):
+    def save_items(self, folder, items, only_changed=False):
         expected = set()
         saved = []
         for item in items:
             file_path = folder / f"{self.safe_filename(item['id'])}.json"
             expected.add(file_path.name)
+            text = json.dumps(item, ensure_ascii=False, indent=2)
+            if only_changed and file_path.exists() and file_path.read_text(encoding="utf-8-sig") == text:
+                continue
             with file_path.open("w", encoding="utf-8") as f:
-                json.dump(item, f, ensure_ascii=False, indent=2)
+                f.write(text)
             saved.append(file_path)
         for old_file in folder.glob("*.json"):
             if old_file.name not in expected:
@@ -259,8 +265,15 @@ class KnowledgeApp(tk.Tk):
         messagebox.showinfo("保存成功", f"{self.saved_target_name(item_id)} 文件已更新！")
 
     def show_save_all_success(self, saved_files):
+        if not saved_files:
+            messagebox.showinfo("全部保存成功", "没有需要保存的文件\n共 0 个文件")
+            return
         names = [Path(path).name for path in saved_files]
-        message = "\n".join(names + [f"共 {len(names)} 个文件"])
+        shown = names[:10]
+        extra_count = max(0, len(names) - len(shown))
+        if extra_count:
+            shown.append(f"... 省略 {extra_count} 个文件")
+        message = "\n".join(shown + [f"共 {len(names)} 个文件"])
         messagebox.showinfo("全部保存成功", message)
 
     def apply_history_state(self, state):
@@ -1338,11 +1351,12 @@ class KnowledgeApp(tk.Tk):
     def new_entry(self):
         self.create_entry()
 
-    def save_entry_form(self):
+    def sync_entry_form(self, show_errors=True):
         entry_id = self.entry_vars["id"].get().strip()
         if not entry_id:
-            messagebox.showerror("错误", "ID 不能为空")
-            return
+            if show_errors:
+                messagebox.showerror("错误", "ID 不能为空")
+            return None
         existing = self.get_entry(entry_id)
         if existing is None and self.selected_entry_id and self.selected_entry_id != entry_id:
             existing = self.get_entry(self.selected_entry_id)
@@ -1353,7 +1367,7 @@ class KnowledgeApp(tk.Tk):
         try:
             level = self.level_from_parent(parent_id, fallback=self.entry_vars["level"].get().strip() or "1")
         except ValueError:
-            return
+            return None
         existing.update(
             {
                 "id": entry_id,
@@ -1367,6 +1381,12 @@ class KnowledgeApp(tk.Tk):
             }
         )
         self.selected_entry_id = entry_id
+        return entry_id
+
+    def save_entry_form(self):
+        entry_id = self.sync_entry_form()
+        if not entry_id:
+            return
         self.save_data()
         self.refresh_entries()
         self.show_save_success(entry_id)
@@ -1456,11 +1476,12 @@ class KnowledgeApp(tk.Tk):
     def new_character(self):
         self.create_character()
 
-    def save_character_form(self):
+    def sync_character_form(self, show_errors=True):
         character_id = self.character_vars["id"].get().strip()
         if not character_id:
-            messagebox.showerror("错误", "ID 不能为空")
-            return
+            if show_errors:
+                messagebox.showerror("错误", "ID 不能为空")
+            return None
         existing = self.get_character(character_id)
         if existing is None and self.selected_character_id and self.selected_character_id != character_id:
             existing = self.get_character(self.selected_character_id)
@@ -1471,16 +1492,19 @@ class KnowledgeApp(tk.Tk):
         try:
             level = int(self.character_vars["level"].get().strip() or "1")
         except ValueError:
-            messagebox.showerror("错误", "角色重要程度建议填写数字")
-            return
+            if show_errors:
+                messagebox.showerror("错误", "角色重要程度建议填写数字")
+            return None
         try:
             extra = json.loads(self.character_texts["character_extra_json"].get("1.0", "end").strip() or "{}")
         except json.JSONDecodeError as exc:
-            messagebox.showerror("错误", f"扩展 JSON 格式错误：\n{exc}")
-            return
+            if show_errors:
+                messagebox.showerror("错误", f"扩展 JSON 格式错误：\n{exc}")
+            return None
         if not isinstance(extra, dict):
-            messagebox.showerror("错误", "扩展 JSON 必须是一个对象，例如 {\"字段\": \"值\"}")
-            return
+            if show_errors:
+                messagebox.showerror("错误", "扩展 JSON 必须是一个对象，例如 {\"字段\": \"值\"}")
+            return None
         for key in CORE_CHARACTER_KEYS:
             extra.pop(key, None)
         existing.update(
@@ -1505,6 +1529,12 @@ class KnowledgeApp(tk.Tk):
         )
         existing.update(extra)
         self.selected_character_id = character_id
+        return character_id
+
+    def save_character_form(self):
+        character_id = self.sync_character_form()
+        if not character_id:
+            return
         self.save_data()
         self.refresh_characters()
         self.refresh_output_combo()
@@ -1635,8 +1665,18 @@ class KnowledgeApp(tk.Tk):
         self.refresh_all()
 
     def save_current(self):
-        saved_files = self.save_data()
+        if not self.sync_current_form():
+            return
+        saved_files = self.save_data(only_changed=True)
         self.show_save_all_success(saved_files)
+
+    def sync_current_form(self):
+        current_tab = self.tabs.index(self.tabs.select())
+        if current_tab == 0 and self.selected_entry_id:
+            return self.sync_entry_form() is not None
+        if current_tab == 1 and self.selected_character_id:
+            return self.sync_character_form() is not None
+        return True
 
     def save_as(self):
         path = filedialog.askdirectory(title="另存到知识库文件夹")
