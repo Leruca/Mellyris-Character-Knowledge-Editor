@@ -242,6 +242,15 @@ class KnowledgeApp(tk.Tk):
         self.undo_stack.clear()
         self.redo_stack.clear()
 
+    def saved_target_name(self):
+        path = Path(self.data_path)
+        if path.suffix.lower() == ".json":
+            return path.name
+        return path.name or str(path)
+
+    def show_save_success(self):
+        messagebox.showinfo("保存成功", f"{self.saved_target_name()} 文件已更新！")
+
     def apply_history_state(self, state):
         self.data = copy.deepcopy(state["data"])
         self.selected_entry_id = state.get("selected_entry_id")
@@ -1348,7 +1357,7 @@ class KnowledgeApp(tk.Tk):
         self.selected_entry_id = entry_id
         self.save_data()
         self.refresh_entries()
-        messagebox.showinfo("已保存", "知识条目已保存")
+        self.show_save_success()
 
     def delete_entry(self):
         if not self.selected_entry_id:
@@ -1487,7 +1496,7 @@ class KnowledgeApp(tk.Tk):
         self.save_data()
         self.refresh_characters()
         self.refresh_output_combo()
-        messagebox.showinfo("已保存", "角色已保存")
+        self.show_save_success()
 
     def delete_character(self):
         if not self.selected_character_id:
@@ -1615,7 +1624,7 @@ class KnowledgeApp(tk.Tk):
 
     def save_current(self):
         self.save_data()
-        messagebox.showinfo("已保存", f"已保存到：\n{self.data_path}")
+        self.show_save_success()
 
     def save_as(self):
         path = filedialog.askdirectory(title="另存到知识库文件夹")
@@ -1625,6 +1634,7 @@ class KnowledgeApp(tk.Tk):
         self.save_data()
         self.clear_history()
         self.refresh_all()
+        self.show_save_success()
 
     def validate_refs(self):
         entry_ids = {x["id"] for x in self.data.get("entries", [])}
