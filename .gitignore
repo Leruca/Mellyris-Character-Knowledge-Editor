@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+
+build/
+dist/
+*.spec
+*.zip
+
+knowledge_base/
+大陆西部 - 乌鸦国/
+纯净工具_打包/

@@ -1,0 +1,1446 @@
+import json
+import re
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+
+APP_TITLE = "角色知识库读取器"
+DATA_DIR = Path("knowledge_base")
+LEGACY_DATA_FILE = Path("knowledge_base.json")
+ENTRY_DIR_NAME = "entries"
+CHARACTER_DIR_NAME = "characters"
+CORE_CHARACTER_KEYS = {
+    "id",
+    "name",
+    "category",
+    "level",
+    "parent",
+    "age",
+    "gender",
+    "species",
+    "description",
+    "bodyDescription",
+    "clothingDescription",
+    "personalityDescription",
+    "personalHistory",
+    "speechStyle",
+    "knows",
+    "unknown",
+    "misunderstandings",
+}
+
+
+def slugify(text):
+    text = text.strip().lower()
+    text = re.sub(r"\s+", "_", text)
+    text = re.sub(r"[^\w\u4e00-\u9fff.-]+", "", text)
+    return text or "item"
+
+
+def default_data():
+    return {
+        "schema": 1,
+        "entries": [
+            {
+                "id": "knowledge.tutorial_basic",
+                "title": "教程：基础知识条目",
+                "category": "教程/基础",
+                "parent": "",
+                "level": 1,
+                "content": "这是一个教程知识条目。知识条目用于记录世界规则、事件、秘密、地点信息、角色关系等事实。",
+                "tags": ["教程", "知识"],
+                "related": ["character.tutorial"],
+            },
+            {
+                "id": "knowledge.tutorial_parent_child",
+                "title": "教程：父子条目",
+                "category": "教程/结构",
+                "parent": "knowledge.tutorial_basic",
+                "level": 2,
+                "content": "填写 parent 字段后，条目会挂在父条目下面。知识条目的 level 会根据 parent 自动推导。",
+                "tags": ["教程", "父子结构"],
+                "related": ["knowledge.tutorial_basic"],
+            },
+            {
+                "id": "knowledge.tutorial_character_view",
+                "title": "教程：角色视角",
+                "category": "教程/角色扮演",
+                "parent": "knowledge.tutorial_basic",
+                "level": 2,
+                "content": "角色的 knows 表示这个角色知道的知识；unknown 表示这个角色不应主动表现出知道的知识。生成角色扮演上下文时会按这些字段输出。",
+                "tags": ["教程", "角色视角"],
+                "related": ["character.tutorial"],
+            },
+        ],
+        "characters": [
+            {
+                "id": "character.tutorial",
+                "name": "教程角色",
+                "category": "教程/角色",
+                "parent": "",
+                "level": 1,
+                "age": "示例年龄",
+                "gender": "示例性别",
+                "species": "示例种族",
+                "bodyDescription": "这里填写身体、发型、体型等外貌信息。",
+                "clothingDescription": "这里填写服装、饰品、装备外观等信息。",
+                "personalityDescription": "这里填写角色的性格倾向、价值观、习惯性反应。",
+                "personalHistory": "这里填写角色经历。可以写成摘要，也可以写成长段。",
+                "speechStyle": "这里填写角色说话风格，例如句式、语气、是否主动提问、是否回避某类话题。",
+                "knows": ["knowledge.tutorial_basic", "knowledge.tutorial_parent_child"],
+                "unknown": ["knowledge.tutorial_character_view"],
+                "misunderstandings": [
+                    "这里填写角色对某条知识的误解。"
+                ],
+                "exampleExtraField": [
+                    "扩展 JSON 可以自由添加任何字段。",
+                    "例如目标、禁忌、口头禅、战斗风格等。"
+                ],
+            }
+        ],
+    }
+
+
+class HoverPreview:
+    def __init__(self, root):
+        self.root = root
+        self.window = None
+        self.current_id = None
+
+    def show(self, x, y, item_id, text):
+        if self.current_id == item_id and self.window:
+            return
+        self.hide()
+        self.current_id = item_id
+        self.window = tk.Toplevel(self.root)
+        self.window.wm_overrideredirect(True)
+        self.window.wm_geometry(f"+{x + 16}+{y + 12}")
+        label = ttk.Label(
+            self.window,
+            text=text,
+            justify="left",
+            padding=8,
+            relief="solid",
+            borderwidth=1,
+            wraplength=420,
+        )
+        label.pack()
+
+    def hide(self):
+        if self.window:
+            self.window.destroy()
+        self.window = None
+        self.current_id = None
+
+
+class KnowledgeApp(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title(APP_TITLE)
+        self.geometry("1180x760")
+        self.minsize(980, 620)
+
+        self.data_path = DATA_DIR
+        self.data = self.load_data(self.data_path)
+        self.selected_entry_id = None
+        self.selected_character_id = None
+        self.drag_info = None
+        self.drag_target = None
+        self.preview = HoverPreview(self)
+        self.status_var = tk.StringVar(value="就绪")
+
+        self.create_widgets()
+        self.refresh_all()
+
+    def load_data(self, path):
+        if path.exists() and path.is_dir():
+            return self.load_data_dir(path)
+        if path.exists() and path.is_file():
+            with path.open("r", encoding="utf-8-sig") as f:
+                return json.load(f)
+        if DATA_DIR.exists():
+            self.data_path = DATA_DIR
+            return self.load_data_dir(DATA_DIR)
+        if LEGACY_DATA_FILE.exists():
+            with LEGACY_DATA_FILE.open("r", encoding="utf-8-sig") as f:
+                data = json.load(f)
+            self.data_path = DATA_DIR
+            self.save_data(DATA_DIR, data)
+            return data
+        data = default_data()
+        self.save_data(DATA_DIR, data)
+        return data
+
+    def load_data_dir(self, path):
+        data = {"schema": 1, "entries": [], "characters": []}
+        for item_path in sorted((path / ENTRY_DIR_NAME).glob("*.json")):
+            data["entries"].append(self.load_json_file(item_path))
+        for item_path in sorted((path / CHARACTER_DIR_NAME).glob("*.json")):
+            data["characters"].append(self.load_json_file(item_path))
+        if not data["entries"] and not data["characters"]:
+            data = default_data()
+            self.save_data(path, data)
+        return data
+
+    def load_json_file(self, path):
+        with path.open("r", encoding="utf-8-sig") as f:
+            return json.load(f)
+
+    def save_data(self, path=None, data=None):
+        path = path or self.data_path
+        data = data or self.data
+        if path.suffix.lower() == ".json":
+            with path.open("w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            return
+        self.save_data_dir(path, data)
+
+    def save_data_dir(self, path, data):
+        entries_dir = path / ENTRY_DIR_NAME
+        characters_dir = path / CHARACTER_DIR_NAME
+        entries_dir.mkdir(parents=True, exist_ok=True)
+        characters_dir.mkdir(parents=True, exist_ok=True)
+        self.save_items(entries_dir, data.get("entries", []))
+        self.save_items(characters_dir, data.get("characters", []))
+
+    def save_items(self, folder, items):
+        expected = set()
+        for item in items:
+            file_path = folder / f"{self.safe_filename(item['id'])}.json"
+            expected.add(file_path.name)
+            with file_path.open("w", encoding="utf-8") as f:
+                json.dump(item, f, ensure_ascii=False, indent=2)
+        for old_file in folder.glob("*.json"):
+            if old_file.name not in expected:
+                old_file.unlink()
+
+    def safe_filename(self, item_id):
+        return re.sub(r'[<>:"/\\|?*]+', "_", item_id)
+
+    def create_widgets(self):
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
+
+        toolbar = ttk.Frame(self, padding=(8, 6))
+        toolbar.grid(row=0, column=0, sticky="ew")
+        toolbar.columnconfigure(5, weight=1)
+
+        ttk.Button(toolbar, text="打开文件夹", command=self.open_folder).grid(row=0, column=0, padx=3)
+        ttk.Button(toolbar, text="导入旧 JSON", command=self.open_file).grid(row=0, column=1, padx=3)
+        ttk.Button(toolbar, text="保存", command=self.save_current).grid(row=0, column=2, padx=3)
+        ttk.Button(toolbar, text="另存文件夹", command=self.save_as).grid(row=0, column=3, padx=3)
+        ttk.Button(toolbar, text="校验引用", command=self.validate_refs).grid(row=0, column=4, padx=3)
+        self.path_label = ttk.Label(toolbar, text=str(self.data_path.resolve()))
+        self.path_label.grid(row=0, column=5, sticky="e")
+
+        self.tabs = ttk.Notebook(self)
+        self.tabs.grid(row=1, column=0, sticky="nsew")
+        self.create_entry_tab()
+        self.create_character_tab()
+        self.create_output_tab()
+        ttk.Label(self, textvariable=self.status_var, anchor="w", padding=(8, 4)).grid(row=2, column=0, sticky="ew")
+
+    def create_entry_tab(self):
+        tab = ttk.Frame(self.tabs, padding=8)
+        self.tabs.add(tab, text="知识条目")
+        tab.columnconfigure(0, weight=1)
+        tab.columnconfigure(1, weight=2)
+        tab.rowconfigure(1, weight=1)
+
+        search_frame = ttk.Frame(tab)
+        search_frame.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+        search_frame.columnconfigure(1, weight=1)
+        ttk.Label(search_frame, text="搜索").grid(row=0, column=0, padx=(0, 6))
+        self.entry_search_var = tk.StringVar()
+        self.entry_search_var.trace_add("write", lambda *_: self.refresh_entries())
+        ttk.Entry(search_frame, textvariable=self.entry_search_var).grid(row=0, column=1, sticky="ew")
+
+        left = ttk.Frame(tab)
+        left.grid(row=1, column=0, sticky="nsew", padx=(0, 8))
+        left.rowconfigure(0, weight=1)
+        left.columnconfigure(0, weight=1)
+        self.entry_tree = ttk.Treeview(left, show="tree")
+        self.entry_tree.grid(row=0, column=0, sticky="nsew")
+        self.configure_tree_tags(self.entry_tree)
+        self.entry_tree.bind("<<TreeviewSelect>>", self.on_entry_select)
+        self.bind_tree_tools(self.entry_tree, "entry")
+        entry_scroll = ttk.Scrollbar(left, orient="vertical", command=self.entry_tree.yview)
+        entry_scroll.grid(row=0, column=1, sticky="ns")
+        self.entry_tree.configure(yscrollcommand=entry_scroll.set)
+
+        buttons = ttk.Frame(left)
+        buttons.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        ttk.Button(buttons, text="新增条目", command=self.new_entry).pack(side="left", padx=2)
+        ttk.Button(buttons, text="删除条目", command=self.delete_entry).pack(side="left", padx=2)
+
+        form = ttk.Frame(tab)
+        form.grid(row=1, column=1, sticky="nsew")
+        form.columnconfigure(1, weight=1)
+        form.rowconfigure(5, weight=1)
+
+        self.entry_vars = {
+            "id": tk.StringVar(),
+            "title": tk.StringVar(),
+            "category": tk.StringVar(),
+            "level": tk.StringVar(value="1"),
+            "parent": tk.StringVar(),
+            "tags": tk.StringVar(),
+            "related": tk.StringVar(),
+        }
+        labels = [
+            ("ID", "id"),
+            ("标题", "title"),
+            ("分类路径", "category"),
+            ("父条目 ID", "parent"),
+            ("层级", "level"),
+            ("标签，逗号分隔", "tags"),
+        ]
+        self.entry_widgets = {}
+        for row, (label, key) in enumerate(labels):
+            ttk.Label(form, text=label).grid(row=row, column=0, sticky="w", pady=2)
+            widget = ttk.Entry(form, textvariable=self.entry_vars[key])
+            widget.grid(row=row, column=1, sticky="ew", pady=2)
+            self.entry_widgets[key] = widget
+        self.bind_category_autocomplete(self.entry_widgets["category"])
+        self.bind_reference_entry(self.entry_widgets["parent"])
+
+        ttk.Label(form, text="内容").grid(row=5, column=0, sticky="nw", pady=2)
+        self.entry_content = tk.Text(form, wrap="word", height=12)
+        self.entry_content.grid(row=5, column=1, sticky="nsew", pady=2)
+        ttk.Label(form, text="相关 ID，逗号分隔").grid(row=6, column=0, sticky="w", pady=2)
+        related_entry = ttk.Entry(form, textvariable=self.entry_vars["related"])
+        related_entry.grid(row=6, column=1, sticky="ew", pady=2)
+        self.bind_reference_entry(related_entry)
+        ttk.Button(form, text="保存条目", command=self.save_entry_form).grid(row=7, column=1, sticky="e", pady=(8, 0))
+
+    def create_character_tab(self):
+        tab = ttk.Frame(self.tabs, padding=8)
+        self.tabs.add(tab, text="角色")
+        tab.columnconfigure(0, weight=1)
+        tab.columnconfigure(1, weight=2)
+        tab.rowconfigure(1, weight=1)
+
+        search_frame = ttk.Frame(tab)
+        search_frame.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+        search_frame.columnconfigure(1, weight=1)
+        ttk.Label(search_frame, text="搜索").grid(row=0, column=0, padx=(0, 6))
+        self.character_search_var = tk.StringVar()
+        self.character_search_var.trace_add("write", lambda *_: self.refresh_characters())
+        ttk.Entry(search_frame, textvariable=self.character_search_var).grid(row=0, column=1, sticky="ew")
+
+        left = ttk.Frame(tab)
+        left.grid(row=1, column=0, sticky="nsew", padx=(0, 8))
+        left.rowconfigure(0, weight=1)
+        left.columnconfigure(0, weight=1)
+        self.character_tree = ttk.Treeview(left, show="tree")
+        self.character_tree.grid(row=0, column=0, sticky="nsew")
+        self.configure_tree_tags(self.character_tree)
+        self.character_tree.bind("<<TreeviewSelect>>", self.on_character_select)
+        self.bind_tree_tools(self.character_tree, "character")
+        char_scroll = ttk.Scrollbar(left, orient="vertical", command=self.character_tree.yview)
+        char_scroll.grid(row=0, column=1, sticky="ns")
+        self.character_tree.configure(yscrollcommand=char_scroll.set)
+
+        buttons = ttk.Frame(left)
+        buttons.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        ttk.Button(buttons, text="新增角色", command=self.new_character).pack(side="left", padx=2)
+        ttk.Button(buttons, text="删除角色", command=self.delete_character).pack(side="left", padx=2)
+
+        form_outer = ttk.Frame(tab)
+        form_outer.grid(row=1, column=1, sticky="nsew")
+        form_outer.columnconfigure(0, weight=1)
+        form_outer.rowconfigure(0, weight=1)
+
+        canvas = tk.Canvas(form_outer, highlightthickness=0)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        form_scroll = ttk.Scrollbar(form_outer, orient="vertical", command=canvas.yview)
+        form_scroll.grid(row=0, column=1, sticky="ns")
+        canvas.configure(yscrollcommand=form_scroll.set)
+
+        form = ttk.Frame(canvas)
+        form_window = canvas.create_window((0, 0), window=form, anchor="nw")
+
+        def update_scroll_region(_event=None):
+            canvas.configure(scrollregion=canvas.bbox("all"))
+
+        def update_form_width(event):
+            canvas.itemconfigure(form_window, width=event.width)
+
+        def scroll_outer(event):
+            canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+            return "break"
+
+        def scroll_inner(event, widget):
+            widget.yview_scroll(int(-1 * (event.delta / 120)), "units")
+            return "break"
+
+        form.bind("<Configure>", update_scroll_region)
+        canvas.bind("<Configure>", update_form_width)
+        canvas.bind("<MouseWheel>", scroll_outer)
+        form.bind("<MouseWheel>", scroll_outer)
+        form.columnconfigure(1, weight=1)
+
+        self.character_vars = {
+            "id": tk.StringVar(),
+            "name": tk.StringVar(),
+            "category": tk.StringVar(),
+            "level": tk.StringVar(value="1"),
+            "parent": tk.StringVar(),
+            "age": tk.StringVar(),
+            "gender": tk.StringVar(),
+            "species": tk.StringVar(),
+        }
+        labels = [
+            ("ID", "id"),
+            ("名称", "name"),
+            ("分类路径", "category"),
+            ("父条目 ID", "parent"),
+            ("重要程度 1-5", "level"),
+            ("年龄", "age"),
+            ("性别", "gender"),
+            ("种族", "species"),
+        ]
+        self.character_widgets = {}
+        for row, (label, key) in enumerate(labels):
+            label_widget = ttk.Label(form, text=label)
+            label_widget.grid(row=row, column=0, sticky="w", pady=2)
+            label_widget.bind("<MouseWheel>", scroll_outer)
+            widget = ttk.Entry(form, textvariable=self.character_vars[key])
+            widget.grid(row=row, column=1, sticky="ew", pady=2)
+            widget.bind("<MouseWheel>", scroll_outer)
+            self.character_widgets[key] = widget
+        self.bind_category_autocomplete(self.character_widgets["category"])
+        self.bind_reference_entry(self.character_widgets["parent"])
+
+        text_specs = [
+            ("外貌：身体补充", "character_body"),
+            ("外貌：服装", "character_clothing"),
+            ("性格描述", "character_personality"),
+            ("个人经历", "character_history"),
+            ("说话风格", "character_speech"),
+            ("知道的知识 ID，每行一个", "character_knows"),
+            ("不知道的知识 ID，每行一个", "character_unknown"),
+            ("误解，每行一个", "character_misunderstandings"),
+            ("扩展 JSON（自由字段）", "character_extra_json"),
+        ]
+        self.character_texts = {}
+        for offset, (label, name) in enumerate(text_specs, start=len(labels)):
+            label_widget = ttk.Label(form, text=label)
+            label_widget.grid(row=offset, column=0, sticky="nw", pady=2)
+            label_widget.bind("<MouseWheel>", scroll_outer)
+            text_frame = ttk.Frame(form)
+            text_frame.grid(row=offset, column=1, sticky="ew", pady=2)
+            text_frame.bind("<MouseWheel>", scroll_outer)
+            text_frame.columnconfigure(0, weight=1)
+            height = 7 if name == "character_extra_json" else 4
+            text = tk.Text(text_frame, wrap="word", height=height)
+            text.grid(row=0, column=0, sticky="ew")
+            text_scroll = ttk.Scrollbar(text_frame, orient="vertical", command=text.yview)
+            text_scroll.grid(row=0, column=1, sticky="ns")
+            text.configure(yscrollcommand=text_scroll.set)
+            text.bind("<MouseWheel>", lambda event, w=text: scroll_inner(event, w))
+            self.character_texts[name] = text
+            if name in {"character_knows", "character_unknown"}:
+                self.bind_reference_text(text)
+
+        ttk.Button(form, text="保存角色", command=self.save_character_form).grid(row=len(labels) + len(text_specs), column=1, sticky="e", pady=(8, 12))
+
+    def create_output_tab(self):
+        tab = ttk.Frame(self.tabs, padding=8)
+        self.tabs.add(tab, text="角色扮演输出")
+        tab.columnconfigure(0, weight=1)
+        tab.rowconfigure(1, weight=1)
+
+        top = ttk.Frame(tab)
+        top.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        top.columnconfigure(1, weight=1)
+        ttk.Label(top, text="角色").grid(row=0, column=0, padx=(0, 6))
+        self.output_character_var = tk.StringVar()
+        self.output_character_combo = ttk.Combobox(top, textvariable=self.output_character_var, state="readonly")
+        self.output_character_combo.grid(row=0, column=1, sticky="ew")
+        ttk.Button(top, text="生成上下文", command=self.generate_context).grid(row=0, column=2, padx=4)
+        ttk.Button(top, text="复制", command=self.copy_output).grid(row=0, column=3, padx=4)
+        ttk.Button(top, text="导出 TXT", command=self.export_output).grid(row=0, column=4, padx=4)
+
+        self.output_text = tk.Text(tab, wrap="word")
+        self.output_text.grid(row=1, column=0, sticky="nsew")
+
+    def refresh_all(self):
+        self.refresh_entries()
+        self.refresh_characters()
+        self.refresh_output_combo()
+        self.path_label.configure(text=str(self.data_path.resolve()))
+
+    def refresh_tree(self, tree, rows, search):
+        tree.delete(*tree.get_children())
+        nodes = {}
+        search = search.strip().lower()
+        visible = []
+        for row in rows:
+            text_blob = json.dumps(row, ensure_ascii=False).lower()
+            if search and search not in text_blob:
+                continue
+            visible.append(row)
+        row_by_id = {row["id"]: row for row in visible}
+        children = {}
+        roots = []
+        for row in visible:
+            parent = row.get("parent", "")
+            if parent and parent in row_by_id:
+                children.setdefault(parent, []).append(row)
+            else:
+                roots.append(row)
+
+        def sort_key(item):
+            return (self.effective_level(item, row_by_id), item.get("title", item.get("name", item.get("id"))))
+
+        def insert_row(row, parent_node):
+            prefix = "R" if row["id"].startswith("character.") else "L"
+            level = int(row.get("level", 1) or 1) if prefix == "R" else self.effective_level(row, row_by_id)
+            label = f"◆ {prefix}{level}  {row.get('title', row.get('name', row.get('id')))}"
+            tag = "character_item" if row["id"].startswith("character.") else "entry_item"
+            node = tree.insert(parent_node, "end", iid=row["id"], text=label, values=("item", row["id"]), tags=(tag,))
+            for child in sorted(children.get(row["id"], []), key=sort_key):
+                insert_row(child, node)
+
+        for row in sorted(roots, key=lambda x: (x.get("category", ""), sort_key(x))):
+            parts = [p for p in row.get("category", "未分类").split("/") if p]
+            parent = ""
+            path = ""
+            for part in parts:
+                path = f"{path}/{part}" if path else part
+                if path not in nodes:
+                    nodes[path] = tree.insert(parent, "end", text=f"▸ {part}", open=True, values=("category", path), tags=("category",))
+                parent = nodes[path]
+            insert_row(row, parent)
+
+    def effective_level(self, row, row_by_id=None, seen=None):
+        parent_id = row.get("parent", "")
+        if not parent_id:
+            return int(row.get("level", 1) or 1)
+        row_by_id = row_by_id or {
+            x["id"]: x for x in self.data.get("entries", []) + self.data.get("characters", [])
+        }
+        parent = row_by_id.get(parent_id)
+        if not parent:
+            return int(row.get("level", 1) or 1)
+        seen = seen or set()
+        if row["id"] in seen:
+            return int(row.get("level", 1) or 1)
+        seen.add(row["id"])
+        return self.effective_level(parent, row_by_id, seen) + 1
+
+    def display_level(self, row):
+        if row["id"].startswith("character."):
+            return int(row.get("level", 1) or 1)
+        return self.effective_level(row)
+
+    def refresh_entries(self):
+        self.refresh_tree(self.entry_tree, self.data.get("entries", []), self.entry_search_var.get())
+
+    def refresh_characters(self):
+        self.refresh_tree(self.character_tree, self.data.get("characters", []), self.character_search_var.get())
+
+    def refresh_output_combo(self):
+        choices = [f"{c['id']} | {c.get('name', '')}" for c in self.data.get("characters", [])]
+        self.output_character_combo["values"] = choices
+        if choices and not self.output_character_var.get():
+            self.output_character_var.set(choices[0])
+
+    def configure_tree_tags(self, tree):
+        tree.tag_configure("category", foreground="#555555")
+        tree.tag_configure("entry_item", foreground="#0B5394")
+        tree.tag_configure("character_item", foreground="#7A3E9D")
+        tree.tag_configure("drop_target", background="#D9EAF7")
+
+    def bind_tree_tools(self, tree, kind):
+        tree.bind("<Button-3>", lambda event, t=tree, k=kind: self.show_tree_menu(event, t, k))
+        tree.bind("<ButtonPress-1>", lambda event, t=tree, k=kind: self.start_tree_drag(event, t, k), add="+")
+        tree.bind("<B1-Motion>", lambda event, t=tree, k=kind: self.update_tree_drag(event, t, k), add="+")
+        tree.bind("<ButtonRelease-1>", lambda event, t=tree, k=kind: self.finish_tree_drag(event, t, k), add="+")
+
+    def show_tree_menu(self, event, tree, kind):
+        node = tree.identify_row(event.y)
+        if node:
+            tree.selection_set(node)
+        menu = tk.Menu(self, tearoff=0)
+        node_type = self.tree_node_type(tree, node)
+        if node_type == "category":
+            menu.add_command(label="重命名分类", command=lambda: self.rename_category(tree, node, kind))
+            menu.add_command(label="添加子分类", command=lambda: self.add_child_category(tree, node, kind))
+            menu.add_command(label="添加同级分类", command=lambda: self.add_sibling_category(tree, node, kind))
+            menu.add_separator()
+            menu.add_command(label="添加子条目", command=lambda: self.add_item_under_category(tree, node, kind))
+        elif node_type == "item":
+            menu.add_command(label="重命名条目/角色", command=lambda: self.rename_item(node, kind))
+            if kind == "entry":
+                menu.add_command(label="添加子条目", command=lambda: self.add_child_item(node, kind))
+            menu.add_command(label="添加同级条目/角色", command=lambda: self.add_sibling_item(node, kind))
+            menu.add_separator()
+            menu.add_command(label="删除条目/角色", command=lambda: self.delete_item_by_id(node, kind))
+        else:
+            menu.add_command(label="添加顶级条目/角色", command=lambda: self.add_top_item(kind))
+            menu.add_command(label="添加顶级分类", command=lambda: self.add_top_category(kind))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def tree_node_type(self, tree, node):
+        if not node:
+            return "blank"
+        if self.lookup_id(node):
+            return "item"
+        return "category"
+
+    def tree_category_path(self, tree, node):
+        if not node:
+            return ""
+        item = self.lookup_id(node)
+        if item:
+            return item.get("category", "")
+        values = tree.item(node, "values")
+        if values and len(values) >= 2 and values[0] == "category":
+            return values[1]
+        return ""
+
+    def prompt_text(self, title, label, initial=""):
+        dialog = tk.Toplevel(self)
+        dialog.title(title)
+        dialog.transient(self)
+        dialog.grab_set()
+        dialog.columnconfigure(1, weight=1)
+        ttk.Label(dialog, text=label).grid(row=0, column=0, padx=8, pady=8, sticky="w")
+        value = tk.StringVar(value=initial)
+        entry = ttk.Entry(dialog, textvariable=value, width=44)
+        entry.grid(row=0, column=1, padx=8, pady=8, sticky="ew")
+        result = {"value": None}
+
+        def ok():
+            result["value"] = value.get().strip()
+            dialog.destroy()
+
+        def cancel():
+            dialog.destroy()
+
+        buttons = ttk.Frame(dialog)
+        buttons.grid(row=1, column=0, columnspan=2, pady=(0, 8))
+        ttk.Button(buttons, text="确定", command=ok).pack(side="left", padx=4)
+        ttk.Button(buttons, text="取消", command=cancel).pack(side="left", padx=4)
+        entry.focus_set()
+        entry.select_range(0, "end")
+        dialog.bind("<Return>", lambda _event: ok())
+        dialog.bind("<Escape>", lambda _event: cancel())
+        self.wait_window(dialog)
+        return result["value"]
+
+    def rows_for_kind(self, kind):
+        return self.data["entries"] if kind == "entry" else self.data["characters"]
+
+    def refresh_for_kind(self, kind):
+        if kind == "entry":
+            self.refresh_entries()
+        else:
+            self.refresh_characters()
+            self.refresh_output_combo()
+
+    def rename_item(self, item_id, kind):
+        item = self.lookup_id(item_id)
+        if not item:
+            return
+        key = "title" if kind == "entry" else "name"
+        new_value = self.prompt_text("重命名", "新名称", item.get(key, ""))
+        if not new_value:
+            return
+        item[key] = new_value
+        self.save_data()
+        self.refresh_for_kind(kind)
+
+    def rename_category(self, tree, node, kind):
+        old_path = self.tree_category_path(tree, node)
+        old_name = old_path.split("/")[-1] if old_path else ""
+        new_name = self.prompt_text("重命名分类", "新分类名", old_name)
+        if not new_name or not old_path:
+            return
+        parent_path = "/".join(old_path.split("/")[:-1])
+        new_path = f"{parent_path}/{new_name}" if parent_path else new_name
+        self.replace_category_prefix(kind, old_path, new_path)
+
+    def add_child_category(self, tree, node, kind):
+        base = self.tree_category_path(tree, node)
+        name = self.prompt_text("添加子分类", "分类名", "新分类")
+        if not name:
+            return
+        category = f"{base}/{name}" if base else name
+        self.add_placeholder_category_item(kind, category)
+
+    def add_sibling_category(self, tree, node, kind):
+        base = self.tree_category_path(tree, node)
+        parent = "/".join(base.split("/")[:-1])
+        name = self.prompt_text("添加同级分类", "分类名", "新分类")
+        if not name:
+            return
+        category = f"{parent}/{name}" if parent else name
+        self.add_placeholder_category_item(kind, category)
+
+    def add_top_category(self, kind):
+        name = self.prompt_text("添加顶级分类", "分类名", "新分类")
+        if name:
+            self.add_placeholder_category_item(kind, name)
+
+    def add_placeholder_category_item(self, kind, category):
+        if kind == "entry":
+            self.create_entry(category=category, title=f"{category.split('/')[-1]} 示例条目")
+        else:
+            self.create_character(category=category, name=f"{category.split('/')[-1]} 示例角色")
+
+    def add_item_under_category(self, tree, node, kind):
+        category = self.tree_category_path(tree, node)
+        if kind == "entry":
+            self.create_entry(category=category)
+        else:
+            self.create_character(category=category)
+
+    def add_child_item(self, parent_id, kind):
+        parent = self.lookup_id(parent_id)
+        if not parent:
+            return
+        if kind == "entry":
+            self.create_entry(category=parent.get("category", "未分类"), parent=parent_id)
+        else:
+            self.create_character(category=parent.get("category", "未分类"), parent=parent_id)
+
+    def add_sibling_item(self, sibling_id, kind):
+        sibling = self.lookup_id(sibling_id)
+        if not sibling:
+            return
+        if kind == "entry":
+            self.create_entry(category=sibling.get("category", "未分类"), parent=sibling.get("parent", ""))
+        else:
+            self.create_character(category=sibling.get("category", "未分类"), parent=sibling.get("parent", ""))
+
+    def add_top_item(self, kind):
+        if kind == "entry":
+            self.create_entry()
+        else:
+            self.create_character()
+
+    def delete_item_by_id(self, item_id, kind):
+        item = self.lookup_id(item_id)
+        if not item:
+            return
+        label = item.get("title", item.get("name", item_id))
+        if not messagebox.askyesno("确认删除", f"删除 {label}？"):
+            return
+        if kind == "entry":
+            self.data["entries"] = [x for x in self.data.get("entries", []) if x["id"] != item_id]
+            self.selected_entry_id = None
+        else:
+            self.data["characters"] = [x for x in self.data.get("characters", []) if x["id"] != item_id]
+            self.selected_character_id = None
+        for row in self.data.get("entries", []) + self.data.get("characters", []):
+            if row.get("parent") == item_id:
+                row["parent"] = ""
+        self.save_data()
+        self.refresh_for_kind(kind)
+
+    def replace_category_prefix(self, kind, old_path, new_path):
+        prefix = old_path + "/"
+        changed = False
+        for item in self.rows_for_kind(kind):
+            category = item.get("category", "")
+            if category == old_path:
+                item["category"] = new_path
+                changed = True
+            elif category.startswith(prefix):
+                item["category"] = new_path + category[len(old_path):]
+                changed = True
+        if changed:
+            self.save_data()
+            self.refresh_for_kind(kind)
+            self.status_var.set(f"分类已移动：{old_path} → {new_path}")
+
+    def start_tree_drag(self, event, tree, kind):
+        node = tree.identify_row(event.y)
+        if node:
+            self.drag_info = {"tree": tree, "kind": kind, "node": node}
+            self.status_var.set(f"正在拖动：{self.drag_label(tree, node)}")
+
+    def update_tree_drag(self, event, tree, kind):
+        if not self.drag_info or self.drag_info.get("tree") is not tree:
+            return
+        target = tree.identify_row(event.y)
+        self.set_drag_target(tree, target)
+        if target:
+            self.status_var.set(f"正在拖动：{self.drag_label(tree, self.drag_info['node'])} → {self.drop_target_label(tree, target, kind)}")
+        else:
+            self.status_var.set(f"正在拖动：{self.drag_label(tree, self.drag_info['node'])} → 空白")
+
+    def set_drag_target(self, tree, target):
+        if self.drag_target and tree.exists(self.drag_target):
+            tags = tuple(t for t in tree.item(self.drag_target, "tags") if t != "drop_target")
+            tree.item(self.drag_target, tags=tags)
+        self.drag_target = target
+        if target and tree.exists(target):
+            tags = tuple(tree.item(target, "tags"))
+            if "drop_target" not in tags:
+                tree.item(target, tags=tags + ("drop_target",))
+
+    def clear_drag_target(self, tree):
+        self.set_drag_target(tree, None)
+
+    def finish_tree_drag(self, event, tree, kind):
+        if not self.drag_info or self.drag_info.get("tree") is not tree:
+            return
+        source = self.drag_info["node"]
+        target = tree.identify_row(event.y)
+        self.drag_info = None
+        self.clear_drag_target(tree)
+        if not source or not target or source == target:
+            self.status_var.set("拖动已取消")
+            return
+        self.status_var.set(f"拖动：{self.drag_label(tree, source)} → {self.drag_label(tree, target)}")
+        if self.tree_node_type(tree, source) == "category":
+            self.move_category(tree, source, target, kind)
+        elif self.tree_node_type(tree, source) == "item":
+            self.move_item(tree, source, target, kind)
+
+    def drag_label(self, tree, node):
+        if not node:
+            return "空白"
+        node_type = self.tree_node_type(tree, node)
+        if node_type == "category":
+            return f"分类 {self.tree_category_path(tree, node)}"
+        item = self.lookup_id(node)
+        if item:
+            return item.get("title", item.get("name", node))
+        return node
+
+    def drop_target_label(self, tree, node, kind):
+        if self.tree_node_type(tree, node) == "category":
+            return f"分类 {self.tree_category_path(tree, node)}"
+        item = self.lookup_id(node)
+        if not item:
+            return "未知目标"
+        if kind == "character":
+            return f"无效目标：角色不能作为目录（{item.get('name', node)}）"
+        return f"子条目目标 {item.get('title', node)}"
+
+    def move_category(self, tree, source, target, kind):
+        old_path = self.tree_category_path(tree, source)
+        if not old_path:
+            return
+        name = old_path.split("/")[-1]
+        if self.tree_node_type(tree, target) == "category":
+            target_path = self.tree_category_path(tree, target)
+            new_path = f"{target_path}/{name}" if target_path else name
+        else:
+            if kind == "character":
+                self.status_var.set("角色不能作为目录；分类只能拖到其他分类下。")
+                return
+            target_item = self.lookup_id(target)
+            target_path = target_item.get("category", "") if target_item else ""
+            new_path = f"{target_path}/{name}" if target_path else name
+        if new_path != old_path and not new_path.startswith(old_path + "/"):
+            self.replace_category_prefix(kind, old_path, new_path)
+
+    def move_item(self, tree, source, target, kind):
+        item = self.lookup_id(source)
+        if not item:
+            return
+        if self.tree_node_type(tree, target) == "category":
+            item["category"] = self.tree_category_path(tree, target)
+            item["parent"] = ""
+        else:
+            if kind == "character":
+                self.status_var.set("角色不能拖到角色下作为子角色；请拖到分类目录中。")
+                return
+            target_item = self.lookup_id(target)
+            if not target_item:
+                return
+            item["category"] = target_item.get("category", item.get("category", "未分类"))
+            item["parent"] = target
+            if kind == "entry":
+                item["level"] = self.level_from_parent(target, fallback=item.get("level", 1))
+        self.save_data()
+        self.refresh_for_kind(kind)
+        self.status_var.set(f"已移动到：{item.get('category', '')}" + (f" / parent={item.get('parent')}" if item.get("parent") else ""))
+
+    def all_categories(self):
+        categories = set()
+        for row in self.data.get("entries", []) + self.data.get("characters", []):
+            category = row.get("category", "")
+            if not category:
+                continue
+            parts = [p for p in category.split("/") if p]
+            for i in range(1, len(parts) + 1):
+                categories.add("/".join(parts[:i]))
+        return sorted(categories)
+
+    def all_ids(self):
+        return [x["id"] for x in self.data.get("entries", [])] + [
+            x["id"] for x in self.data.get("characters", [])
+        ]
+
+    def bind_category_autocomplete(self, widget):
+        widget.bind("<Tab>", lambda event, w=widget: self.autocomplete_category(w))
+
+    def autocomplete_category(self, widget):
+        value = widget.get().strip()
+        candidates = [x for x in self.all_categories() if x.startswith(value)]
+        if not candidates:
+            return "break"
+        if len(candidates) == 1:
+            widget.delete(0, "end")
+            widget.insert(0, candidates[0])
+            widget.icursor("end")
+            return "break"
+        common = self.common_prefix(candidates)
+        if common and common != value:
+            widget.delete(0, "end")
+            widget.insert(0, common)
+            widget.icursor("end")
+        else:
+            messagebox.showinfo("分类候选", "\n".join(candidates[:30]))
+        return "break"
+
+    def common_prefix(self, values):
+        if not values:
+            return ""
+        prefix = values[0]
+        for value in values[1:]:
+            while not value.startswith(prefix) and prefix:
+                prefix = prefix[:-1]
+        return prefix
+
+    def bind_reference_entry(self, widget):
+        widget.bind("<Motion>", lambda event, w=widget: self.preview_reference_from_entry(event, w))
+        widget.bind("<Leave>", lambda _event: self.preview.hide())
+        widget.bind("<Control-Button-1>", lambda event, w=widget: self.jump_reference_from_entry(event, w))
+        widget.bind("<Double-Button-1>", lambda event, w=widget: self.jump_reference_from_entry(event, w))
+        widget.bind("<Tab>", lambda event, w=widget: self.autocomplete_reference_entry(w))
+
+    def bind_reference_text(self, widget):
+        widget.bind("<Motion>", lambda event, w=widget: self.preview_reference_from_text(event, w))
+        widget.bind("<Leave>", lambda _event: self.preview.hide())
+        widget.bind("<Control-Button-1>", lambda event, w=widget: self.jump_reference_from_text(event, w))
+        widget.bind("<Double-Button-1>", lambda event, w=widget: self.jump_reference_from_text(event, w))
+        widget.bind("<Tab>", lambda event, w=widget: self.autocomplete_reference_text(w))
+
+    def token_at_entry(self, widget, x):
+        text = widget.get()
+        index = widget.index(f"@{x}")
+        return self.token_at_offset(text, index)
+
+    def token_at_text(self, widget, x, y):
+        index = widget.index(f"@{x},{y}")
+        line_start = f"{index} linestart"
+        line_end = f"{index} lineend"
+        line = widget.get(line_start, line_end)
+        col = int(index.split(".")[1])
+        token, start, end = self.token_at_offset(line, col)
+        if not token:
+            return "", None, None
+        line_no = index.split(".")[0]
+        return token, f"{line_no}.{start}", f"{line_no}.{end}"
+
+    def token_at_offset(self, text, offset):
+        if offset < 0:
+            return "", 0, 0
+        left = offset
+        while left > 0 and re.match(r"[\w.\-\u4e00-\u9fff]", text[left - 1]):
+            left -= 1
+        right = offset
+        while right < len(text) and re.match(r"[\w.\-\u4e00-\u9fff]", text[right]):
+            right += 1
+        token = text[left:right].strip()
+        return token, left, right
+
+    def preview_reference_from_entry(self, event, widget):
+        token, _start, _end = self.token_at_entry(widget, event.x)
+        self.preview_reference(token, event.x_root, event.y_root)
+
+    def preview_reference_from_text(self, event, widget):
+        token, _start, _end = self.token_at_text(widget, event.x, event.y)
+        self.preview_reference(token, event.x_root, event.y_root)
+
+    def preview_reference(self, token, x, y):
+        item = self.lookup_id(token)
+        if not item:
+            self.preview.hide()
+            return
+        self.preview.show(x, y, token, self.preview_text(token, item))
+
+    def jump_reference_from_entry(self, event, widget):
+        token, _start, _end = self.token_at_entry(widget, event.x)
+        self.jump_to_id(token)
+        return "break"
+
+    def jump_reference_from_text(self, event, widget):
+        token, _start, _end = self.token_at_text(widget, event.x, event.y)
+        self.jump_to_id(token)
+        return "break"
+
+    def autocomplete_reference_entry(self, widget):
+        token, start, end = self.token_at_offset(widget.get(), widget.index("insert"))
+        return self.replace_reference_token(widget, token, start, end, is_text=False)
+
+    def autocomplete_reference_text(self, widget):
+        index = widget.index("insert")
+        line = widget.get(f"{index} linestart", f"{index} lineend")
+        col = int(index.split(".")[1])
+        token, start, end = self.token_at_offset(line, col)
+        line_no = index.split(".")[0]
+        return self.replace_reference_token(widget, token, f"{line_no}.{start}", f"{line_no}.{end}", is_text=True)
+
+    def replace_reference_token(self, widget, token, start, end, is_text):
+        candidates = [x for x in self.all_ids() if x.startswith(token)]
+        if not candidates:
+            return "break"
+        replacement = candidates[0] if len(candidates) == 1 else self.common_prefix(candidates)
+        if len(candidates) > 1 and replacement == token:
+            messagebox.showinfo("ID 候选", "\n".join(candidates[:30]))
+            return "break"
+        if is_text:
+            widget.delete(start, end)
+            widget.insert(start, replacement)
+        else:
+            current = widget.get()
+            widget.delete(0, "end")
+            widget.insert(0, current[:start] + replacement + current[end:])
+            widget.icursor(start + len(replacement))
+        return "break"
+
+    def lookup_id(self, item_id):
+        return self.get_entry(item_id) or self.get_character(item_id)
+
+    def preview_text(self, item_id, item):
+        if item_id.startswith("knowledge."):
+            content = item.get("content", "")
+            return f"{item.get('title', item_id)}\n{item.get('category', '未分类')} / L{item.get('level', 1)}\n\n{content[:500]}"
+        preview_parts = [
+            item.get("age", ""),
+            item.get("gender", ""),
+            item.get("species", ""),
+            item.get("bodyDescription", ""),
+            item.get("clothingDescription", ""),
+            item.get("personalityDescription", ""),
+            item.get("description", ""),
+        ]
+        description = "\n".join(x for x in preview_parts if x)
+        return f"{item.get('name', item_id)}\n{item.get('category', '未分类')} / R{item.get('level', 1)}\n\n{description[:500]}"
+
+    def jump_to_id(self, item_id):
+        if self.get_entry(item_id):
+            self.tabs.select(0)
+            self.refresh_entries()
+            self.entry_tree.selection_set(item_id)
+            self.entry_tree.see(item_id)
+            self.selected_entry_id = item_id
+            self.load_entry_form(self.get_entry(item_id))
+            return
+        if self.get_character(item_id):
+            self.tabs.select(1)
+            self.refresh_characters()
+            self.character_tree.selection_set(item_id)
+            self.character_tree.see(item_id)
+            self.selected_character_id = item_id
+            self.load_character_form(self.get_character(item_id))
+
+    def get_entry(self, entry_id):
+        return next((x for x in self.data.get("entries", []) if x["id"] == entry_id), None)
+
+    def get_character(self, character_id):
+        return next((x for x in self.data.get("characters", []) if x["id"] == character_id), None)
+
+    def level_from_parent(self, parent_id, fallback="1"):
+        if parent_id:
+            parent = self.lookup_id(parent_id)
+            if parent:
+                return self.effective_level(parent) + 1
+        try:
+            return int(fallback or "1")
+        except ValueError:
+            messagebox.showerror("错误", "层级必须是数字，或填写有效父条目 ID 自动推导")
+            raise
+
+    def on_entry_select(self, _event=None):
+        selected = self.entry_tree.selection()
+        if not selected:
+            return
+        entry = self.get_entry(selected[0])
+        if entry:
+            self.selected_entry_id = entry["id"]
+            self.load_entry_form(entry)
+
+    def load_entry_form(self, entry):
+        self.entry_vars["id"].set(entry.get("id", ""))
+        self.entry_vars["title"].set(entry.get("title", ""))
+        self.entry_vars["category"].set(entry.get("category", ""))
+        self.entry_vars["parent"].set(entry.get("parent", ""))
+        self.entry_vars["level"].set(str(entry.get("level", 1)))
+        self.entry_vars["tags"].set(", ".join(entry.get("tags", [])))
+        self.entry_vars["related"].set(", ".join(entry.get("related", [])))
+        self.entry_content.delete("1.0", "end")
+        self.entry_content.insert("1.0", entry.get("content", ""))
+
+    def create_entry(self, category="未分类", parent="", title="新知识条目"):
+        base = "knowledge.new_entry"
+        entry_id = base
+        i = 1
+        while self.get_entry(entry_id):
+            i += 1
+            entry_id = f"{base}_{i}"
+        entry = {
+            "id": entry_id,
+            "title": title,
+            "category": category or "未分类",
+            "parent": parent,
+            "level": self.level_from_parent(parent, fallback="1") if parent else 1,
+            "content": "",
+            "tags": [],
+            "related": [],
+        }
+        self.data.setdefault("entries", []).append(entry)
+        self.selected_entry_id = entry_id
+        self.refresh_entries()
+        self.entry_tree.selection_set(entry_id)
+        self.load_entry_form(entry)
+        self.save_data()
+
+    def new_entry(self):
+        self.create_entry()
+
+    def save_entry_form(self):
+        entry_id = self.entry_vars["id"].get().strip()
+        if not entry_id:
+            messagebox.showerror("错误", "ID 不能为空")
+            return
+        existing = self.get_entry(entry_id)
+        if existing is None and self.selected_entry_id and self.selected_entry_id != entry_id:
+            existing = self.get_entry(self.selected_entry_id)
+        if existing is None:
+            existing = {}
+            self.data.setdefault("entries", []).append(existing)
+        parent_id = self.entry_vars["parent"].get().strip()
+        try:
+            level = self.level_from_parent(parent_id, fallback=self.entry_vars["level"].get().strip() or "1")
+        except ValueError:
+            return
+        existing.update(
+            {
+                "id": entry_id,
+                "title": self.entry_vars["title"].get().strip() or entry_id,
+                "category": self.entry_vars["category"].get().strip() or "未分类",
+                "parent": parent_id,
+                "level": level,
+                "content": self.entry_content.get("1.0", "end").strip(),
+                "tags": self.split_list(self.entry_vars["tags"].get()),
+                "related": self.split_list(self.entry_vars["related"].get()),
+            }
+        )
+        self.selected_entry_id = entry_id
+        self.save_data()
+        self.refresh_entries()
+        messagebox.showinfo("已保存", "知识条目已保存")
+
+    def delete_entry(self):
+        if not self.selected_entry_id:
+            return
+        if not messagebox.askyesno("确认删除", f"删除条目 {self.selected_entry_id}？"):
+            return
+        self.data["entries"] = [x for x in self.data.get("entries", []) if x["id"] != self.selected_entry_id]
+        self.selected_entry_id = None
+        self.save_data()
+        self.refresh_entries()
+
+    def on_character_select(self, _event=None):
+        selected = self.character_tree.selection()
+        if not selected:
+            return
+        ch = self.get_character(selected[0])
+        if ch:
+            self.selected_character_id = ch["id"]
+            self.load_character_form(ch)
+
+    def load_character_form(self, ch):
+        self.character_vars["id"].set(ch.get("id", ""))
+        self.character_vars["name"].set(ch.get("name", ""))
+        self.character_vars["category"].set(ch.get("category", ""))
+        self.character_vars["parent"].set(ch.get("parent", ""))
+        self.character_vars["level"].set(str(ch.get("level", 1)))
+        self.character_vars["age"].set(ch.get("age", ""))
+        self.character_vars["gender"].set(ch.get("gender", ""))
+        self.character_vars["species"].set(ch.get("species", ""))
+        legacy_description = ch.get("description", "")
+        personality = ch.get("personalityDescription", "")
+        if legacy_description and not personality:
+            personality = legacy_description
+        self.set_text("character_body", ch.get("bodyDescription", ""))
+        self.set_text("character_clothing", ch.get("clothingDescription", ""))
+        self.set_text("character_personality", personality)
+        self.set_text("character_history", ch.get("personalHistory", ""))
+        self.set_text("character_speech", ch.get("speechStyle", ""))
+        self.set_text("character_knows", "\n".join(ch.get("knows", [])))
+        self.set_text("character_unknown", "\n".join(ch.get("unknown", [])))
+        self.set_text("character_misunderstandings", "\n".join(ch.get("misunderstandings", [])))
+        extra = {k: v for k, v in ch.items() if k not in CORE_CHARACTER_KEYS}
+        self.set_text("character_extra_json", json.dumps(extra, ensure_ascii=False, indent=2) if extra else "{}")
+
+    def set_text(self, name, value):
+        text = self.character_texts[name]
+        text.delete("1.0", "end")
+        text.insert("1.0", value)
+
+    def create_character(self, category="未分类", parent="", name="新角色"):
+        base = "character.new_character"
+        character_id = base
+        i = 1
+        while self.get_character(character_id):
+            i += 1
+            character_id = f"{base}_{i}"
+        ch = {
+            "id": character_id,
+            "name": name,
+            "category": category or "未分类",
+            "parent": parent,
+            "level": 1,
+            "age": "",
+            "gender": "",
+            "species": "",
+            "bodyDescription": "",
+            "clothingDescription": "",
+            "personalityDescription": "",
+            "personalHistory": "",
+            "speechStyle": "",
+            "knows": [],
+            "unknown": [],
+            "misunderstandings": [],
+        }
+        self.data.setdefault("characters", []).append(ch)
+        self.selected_character_id = character_id
+        self.refresh_characters()
+        self.refresh_output_combo()
+        self.character_tree.selection_set(character_id)
+        self.load_character_form(ch)
+        self.save_data()
+
+    def new_character(self):
+        self.create_character()
+
+    def save_character_form(self):
+        character_id = self.character_vars["id"].get().strip()
+        if not character_id:
+            messagebox.showerror("错误", "ID 不能为空")
+            return
+        existing = self.get_character(character_id)
+        if existing is None and self.selected_character_id and self.selected_character_id != character_id:
+            existing = self.get_character(self.selected_character_id)
+        if existing is None:
+            existing = {}
+            self.data.setdefault("characters", []).append(existing)
+        parent_id = self.character_vars["parent"].get().strip()
+        try:
+            level = int(self.character_vars["level"].get().strip() or "1")
+        except ValueError:
+            messagebox.showerror("错误", "角色重要程度建议填写数字")
+            return
+        try:
+            extra = json.loads(self.character_texts["character_extra_json"].get("1.0", "end").strip() or "{}")
+        except json.JSONDecodeError as exc:
+            messagebox.showerror("错误", f"扩展 JSON 格式错误：\n{exc}")
+            return
+        if not isinstance(extra, dict):
+            messagebox.showerror("错误", "扩展 JSON 必须是一个对象，例如 {\"字段\": \"值\"}")
+            return
+        for key in CORE_CHARACTER_KEYS:
+            extra.pop(key, None)
+        existing.update(
+            {
+                "id": character_id,
+                "name": self.character_vars["name"].get().strip() or character_id,
+                "category": self.character_vars["category"].get().strip() or "未分类",
+                "parent": parent_id,
+                "level": level,
+                "age": self.character_vars["age"].get().strip(),
+                "gender": self.character_vars["gender"].get().strip(),
+                "species": self.character_vars["species"].get().strip(),
+                "bodyDescription": self.character_texts["character_body"].get("1.0", "end").strip(),
+                "clothingDescription": self.character_texts["character_clothing"].get("1.0", "end").strip(),
+                "personalityDescription": self.character_texts["character_personality"].get("1.0", "end").strip(),
+                "personalHistory": self.character_texts["character_history"].get("1.0", "end").strip(),
+                "speechStyle": self.character_texts["character_speech"].get("1.0", "end").strip(),
+                "knows": self.lines("character_knows"),
+                "unknown": self.lines("character_unknown"),
+                "misunderstandings": self.lines("character_misunderstandings"),
+            }
+        )
+        existing.update(extra)
+        self.selected_character_id = character_id
+        self.save_data()
+        self.refresh_characters()
+        self.refresh_output_combo()
+        messagebox.showinfo("已保存", "角色已保存")
+
+    def delete_character(self):
+        if not self.selected_character_id:
+            return
+        if not messagebox.askyesno("确认删除", f"删除角色 {self.selected_character_id}？"):
+            return
+        self.data["characters"] = [x for x in self.data.get("characters", []) if x["id"] != self.selected_character_id]
+        self.selected_character_id = None
+        self.save_data()
+        self.refresh_characters()
+        self.refresh_output_combo()
+
+    def split_list(self, value):
+        return [x.strip() for x in re.split(r"[,，\n]", value) if x.strip()]
+
+    def lines(self, text_name):
+        return [x.strip() for x in self.character_texts[text_name].get("1.0", "end").splitlines() if x.strip()]
+
+    def generate_context(self):
+        raw = self.output_character_var.get()
+        if not raw:
+            return
+        character_id = raw.split("|", 1)[0].strip()
+        ch = self.get_character(character_id)
+        if not ch:
+            return
+        knowledge = {x["id"]: x for x in self.data.get("entries", [])}
+        parts = [f"# {ch.get('name', ch['id'])}", ""]
+        if ch.get("age") or ch.get("gender") or ch.get("species") or ch.get("bodyDescription") or ch.get("clothingDescription"):
+            parts.append("## 外貌描述")
+            body_lines = []
+            if ch.get("age"):
+                body_lines.append(f"- 年龄：{ch['age']}")
+            if ch.get("gender"):
+                body_lines.append(f"- 性别：{ch['gender']}")
+            if ch.get("species"):
+                body_lines.append(f"- 种族：{ch['species']}")
+            if ch.get("bodyDescription"):
+                body_lines.append(f"- 身体补充：{ch['bodyDescription']}")
+            if body_lines:
+                parts += ["### 身体", "\n".join(body_lines), ""]
+            if ch.get("clothingDescription"):
+                parts += ["### 服装", ch["clothingDescription"], ""]
+        if ch.get("personalityDescription") or ch.get("description"):
+            parts += ["## 性格描述", ch.get("personalityDescription") or ch.get("description", ""), ""]
+        if ch.get("personalHistory"):
+            parts += ["## 个人经历", ch["personalHistory"], ""]
+        if ch.get("speechStyle"):
+            parts += ["## 说话风格", ch["speechStyle"], ""]
+        extra = {k: v for k, v in ch.items() if k not in CORE_CHARACTER_KEYS}
+        if extra:
+            parts.append("## 扩展设定")
+            for key, value in extra.items():
+                label = key
+                if isinstance(value, (list, tuple)):
+                    parts.append(f"### {label}")
+                    for item in value:
+                        parts.append(f"- {item}")
+                elif isinstance(value, dict):
+                    parts.append(f"### {label}")
+                    parts.append(json.dumps(value, ensure_ascii=False, indent=2))
+                else:
+                    parts.append(f"- **{label}**：{value}")
+            parts.append("")
+        parts.append("## 已知信息")
+        for kid in ch.get("knows", []):
+            item = knowledge.get(kid)
+            if item:
+                parts.append(f"- **{item.get('title', kid)}**（{item.get('category', '未分类')} / L{item.get('level', 1)}）：{item.get('content', '')}")
+            else:
+                parts.append(f"- 缺失知识条目：{kid}")
+        parts.append("")
+        if ch.get("misunderstandings"):
+            parts.append("## 误解")
+            for item in ch["misunderstandings"]:
+                parts.append(f"- {item}")
+            parts.append("")
+        if ch.get("unknown"):
+            parts.append("## 不知道的信息")
+            parts.append("角色不应主动表现出知道以下信息：")
+            for kid in ch["unknown"]:
+                item = knowledge.get(kid)
+                title = item.get("title", kid) if item else kid
+                parts.append(f"- {title}")
+            parts.append("")
+        self.output_text.delete("1.0", "end")
+        self.output_text.insert("1.0", "\n".join(parts))
+
+    def copy_output(self):
+        text = self.output_text.get("1.0", "end").strip()
+        self.clipboard_clear()
+        self.clipboard_append(text)
+
+    def export_output(self):
+        path = filedialog.asksaveasfilename(
+            title="导出角色上下文",
+            defaultextension=".txt",
+            filetypes=[("Text", "*.txt"), ("Markdown", "*.md"), ("All files", "*.*")],
+        )
+        if not path:
+            return
+        Path(path).write_text(self.output_text.get("1.0", "end").strip(), encoding="utf-8")
+
+    def open_file(self):
+        path = filedialog.askopenfilename(
+            title="导入旧版单文件知识库 JSON",
+            filetypes=[("JSON", "*.json"), ("All files", "*.*")],
+        )
+        if not path:
+            return
+        self.data_path = Path(path)
+        self.data = self.load_data(self.data_path)
+        self.refresh_all()
+
+    def open_folder(self):
+        path = filedialog.askdirectory(title="打开知识库文件夹")
+        if not path:
+            return
+        self.data_path = Path(path)
+        self.data = self.load_data(self.data_path)
+        self.refresh_all()
+
+    def save_current(self):
+        self.save_data()
+        messagebox.showinfo("已保存", f"已保存到：\n{self.data_path}")
+
+    def save_as(self):
+        path = filedialog.askdirectory(title="另存到知识库文件夹")
+        if not path:
+            return
+        self.data_path = Path(path)
+        self.save_data()
+        self.refresh_all()
+
+    def validate_refs(self):
+        entry_ids = {x["id"] for x in self.data.get("entries", [])}
+        character_ids = {x["id"] for x in self.data.get("characters", [])}
+        all_ids = entry_ids | character_ids
+        problems = []
+        for entry in self.data.get("entries", []):
+            parent = entry.get("parent", "")
+            if parent and parent not in all_ids:
+                problems.append(f"条目 {entry['id']} 的 parent 缺失：{parent}")
+            for rid in entry.get("related", []):
+                if rid not in all_ids:
+                    problems.append(f"条目 {entry['id']} 的 related 缺失：{rid}")
+        for ch in self.data.get("characters", []):
+            parent = ch.get("parent", "")
+            if parent and parent not in all_ids:
+                problems.append(f"角色 {ch['id']} 的 parent 缺失：{parent}")
+            for kid in ch.get("knows", []):
+                if kid not in entry_ids:
+                    problems.append(f"角色 {ch['id']} 的 knows 缺失：{kid}")
+            for kid in ch.get("unknown", []):
+                if kid not in entry_ids:
+                    problems.append(f"角色 {ch['id']} 的 unknown 缺失：{kid}")
+        if not problems:
+            messagebox.showinfo("校验通过", "没有发现缺失引用。")
+        else:
+            messagebox.showwarning("发现问题", "\n".join(problems[:30]))
+
+
+if __name__ == "__main__":
+    app = KnowledgeApp()
+    app.mainloop()
