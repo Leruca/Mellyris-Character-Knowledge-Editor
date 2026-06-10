@@ -1,3 +1,4 @@
+import copy
 import json
 import re
 import tkinter as tk
@@ -147,10 +148,13 @@ class KnowledgeApp(tk.Tk):
         self.selected_character_id = None
         self.drag_info = None
         self.drag_target = None
+        self.undo_stack = []
+        self.redo_stack = []
         self.preview = HoverPreview(self)
         self.status_var = tk.StringVar(value="就绪")
 
         self.create_widgets()
+        self.bind_history_shortcuts()
         self.refresh_all()
 
     def load_data(self, path):
@@ -217,6 +221,65 @@ class KnowledgeApp(tk.Tk):
 
     def safe_filename(self, item_id):
         return re.sub(r'[<>:"/\\|?*]+', "_", item_id)
+
+    def bind_history_shortcuts(self):
+        self.bind_all("<Control-z>", self.undo_history)
+        self.bind_all("<Control-y>", self.redo_history)
+
+    def history_state(self):
+        return {
+            "data": copy.deepcopy(self.data),
+            "selected_entry_id": self.selected_entry_id,
+            "selected_character_id": self.selected_character_id,
+        }
+
+    def push_undo_state(self):
+        self.undo_stack.append(self.history_state())
+        self.undo_stack = self.undo_stack[-50:]
+        self.redo_stack.clear()
+
+    def clear_history(self):
+        self.undo_stack.clear()
+        self.redo_stack.clear()
+
+    def apply_history_state(self, state):
+        self.data = copy.deepcopy(state["data"])
+        self.selected_entry_id = state.get("selected_entry_id")
+        self.selected_character_id = state.get("selected_character_id")
+        self.save_data()
+        self.refresh_all()
+        self.restore_history_selection()
+
+    def restore_history_selection(self):
+        if self.selected_entry_id and self.get_entry(self.selected_entry_id):
+            self.tabs.select(0)
+            self.entry_tree.selection_set(self.selected_entry_id)
+            self.entry_tree.see(self.selected_entry_id)
+            self.load_entry_form(self.get_entry(self.selected_entry_id))
+            return
+        if self.selected_character_id and self.get_character(self.selected_character_id):
+            self.tabs.select(1)
+            self.character_tree.selection_set(self.selected_character_id)
+            self.character_tree.see(self.selected_character_id)
+            self.load_character_form(self.get_character(self.selected_character_id))
+
+    def undo_history(self, _event=None):
+        if not self.undo_stack:
+            self.status_var.set("没有可撤销的移动或删除")
+            return "break"
+        self.redo_stack.append(self.history_state())
+        self.apply_history_state(self.undo_stack.pop())
+        self.status_var.set("已撤销上一次移动或删除")
+        return "break"
+
+    def redo_history(self, _event=None):
+        if not self.redo_stack:
+            self.status_var.set("没有可重做的移动或删除")
+            return "break"
+        self.undo_stack.append(self.history_state())
+        self.apply_history_state(self.redo_stack.pop())
+        self.status_var.set("已重做上一次移动或删除")
+        return "break"
 
     def create_widgets(self):
         self.columnconfigure(0, weight=1)
@@ -758,6 +821,7 @@ class KnowledgeApp(tk.Tk):
         label = item.get("title", item.get("name", item_id))
         if not messagebox.askyesno("确认删除", f"删除 {label}？"):
             return
+        self.push_undo_state()
         if kind == "entry":
             self.data["entries"] = [x for x in self.data.get("entries", []) if x["id"] != item_id]
             self.selected_entry_id = None
@@ -772,19 +836,22 @@ class KnowledgeApp(tk.Tk):
 
     def replace_category_prefix(self, kind, old_path, new_path):
         prefix = old_path + "/"
-        changed = False
+        affected = [
+            item for item in self.rows_for_kind(kind)
+            if item.get("category", "") == old_path or item.get("category", "").startswith(prefix)
+        ]
+        if not affected:
+            return
+        self.push_undo_state()
         for item in self.rows_for_kind(kind):
             category = item.get("category", "")
             if category == old_path:
                 item["category"] = new_path
-                changed = True
             elif category.startswith(prefix):
                 item["category"] = new_path + category[len(old_path):]
-                changed = True
-        if changed:
-            self.save_data()
-            self.refresh_for_kind(kind)
-            self.status_var.set(f"分类已移动：{old_path} → {new_path}")
+        self.save_data()
+        self.refresh_for_kind(kind)
+        self.status_var.set(f"分类已移动：{old_path} → {new_path}")
 
     def start_tree_drag(self, event, tree, kind):
         node = tree.identify_row(event.y)
@@ -874,9 +941,13 @@ class KnowledgeApp(tk.Tk):
         item = self.lookup_id(source)
         if not item:
             return
+        old_category = item.get("category", "")
+        old_parent = item.get("parent", "")
+        old_level = item.get("level", 1)
         if self.tree_node_type(tree, target) == "category":
-            item["category"] = self.tree_category_path(tree, target)
-            item["parent"] = ""
+            new_category = self.tree_category_path(tree, target)
+            new_parent = ""
+            new_level = old_level
         else:
             if kind == "character":
                 self.status_var.set("角色不能拖到角色下作为子角色；请拖到分类目录中。")
@@ -884,10 +955,17 @@ class KnowledgeApp(tk.Tk):
             target_item = self.lookup_id(target)
             if not target_item:
                 return
-            item["category"] = target_item.get("category", item.get("category", "未分类"))
-            item["parent"] = target
+            new_category = target_item.get("category", item.get("category", "未分类"))
+            new_parent = target
+            new_level = old_level
             if kind == "entry":
-                item["level"] = self.level_from_parent(target, fallback=item.get("level", 1))
+                new_level = self.level_from_parent(target, fallback=item.get("level", 1))
+        if old_category == new_category and old_parent == new_parent and old_level == new_level:
+            return
+        self.push_undo_state()
+        item["category"] = new_category
+        item["parent"] = new_parent
+        item["level"] = new_level
         self.save_data()
         self.refresh_for_kind(kind)
         self.status_var.set(f"已移动到：{item.get('category', '')}" + (f" / parent={item.get('parent')}" if item.get("parent") else ""))
@@ -1175,6 +1253,7 @@ class KnowledgeApp(tk.Tk):
             return
         if not messagebox.askyesno("确认删除", f"删除条目 {self.selected_entry_id}？"):
             return
+        self.push_undo_state()
         self.data["entries"] = [x for x in self.data.get("entries", []) if x["id"] != self.selected_entry_id]
         self.selected_entry_id = None
         self.save_data()
@@ -1313,6 +1392,7 @@ class KnowledgeApp(tk.Tk):
             return
         if not messagebox.askyesno("确认删除", f"删除角色 {self.selected_character_id}？"):
             return
+        self.push_undo_state()
         self.data["characters"] = [x for x in self.data.get("characters", []) if x["id"] != self.selected_character_id]
         self.selected_character_id = None
         self.save_data()
@@ -1419,6 +1499,7 @@ class KnowledgeApp(tk.Tk):
             return
         self.data_path = Path(path)
         self.data = self.load_data(self.data_path)
+        self.clear_history()
         self.refresh_all()
 
     def open_folder(self):
@@ -1427,6 +1508,7 @@ class KnowledgeApp(tk.Tk):
             return
         self.data_path = Path(path)
         self.data = self.load_data(self.data_path)
+        self.clear_history()
         self.refresh_all()
 
     def save_current(self):
@@ -1439,6 +1521,7 @@ class KnowledgeApp(tk.Tk):
             return
         self.data_path = Path(path)
         self.save_data()
+        self.clear_history()
         self.refresh_all()
 
     def validate_refs(self):
