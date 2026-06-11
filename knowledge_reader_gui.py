@@ -29,6 +29,7 @@ CORE_CHARACTER_KEYS = {
     "knows",
     "unknown",
     "misunderstandings",
+    "dnd3r",
 }
 
 
@@ -546,22 +547,116 @@ class KnowledgeApp(tk.Tk):
     def create_output_tab(self):
         tab = ttk.Frame(self.tabs, padding=8)
         self.tabs.add(tab, text="角色扮演输出")
-        tab.columnconfigure(0, weight=1)
+        tab.columnconfigure(0, weight=3)
+        tab.columnconfigure(1, weight=2)
         tab.rowconfigure(1, weight=1)
 
         top = ttk.Frame(tab)
-        top.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        top.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 6))
         top.columnconfigure(1, weight=1)
         ttk.Label(top, text="角色").grid(row=0, column=0, padx=(0, 6))
         self.output_character_var = tk.StringVar()
         self.output_character_combo = ttk.Combobox(top, textvariable=self.output_character_var, state="readonly")
         self.output_character_combo.grid(row=0, column=1, sticky="ew")
+        self.output_character_combo.bind("<<ComboboxSelected>>", lambda _event: self.load_3r_panel_for_selected())
         ttk.Button(top, text="生成上下文", command=self.generate_context).grid(row=0, column=2, padx=4)
-        ttk.Button(top, text="复制", command=self.copy_output).grid(row=0, column=3, padx=4)
-        ttk.Button(top, text="导出 TXT", command=self.export_output).grid(row=0, column=4, padx=4)
+        ttk.Button(top, text="保存3R栏位", command=self.save_3r_panel).grid(row=0, column=3, padx=4)
+        ttk.Button(top, text="复制", command=self.copy_output).grid(row=0, column=4, padx=4)
+        ttk.Button(top, text="导出 TXT", command=self.export_output).grid(row=0, column=5, padx=4)
 
         self.output_text = tk.Text(tab, wrap="word")
         self.output_text.grid(row=1, column=0, sticky="nsew")
+        self.create_3r_panel(tab)
+
+    def create_3r_panel(self, parent):
+        panel = ttk.LabelFrame(parent, text="3R 任务卡")
+        panel.grid(row=1, column=1, sticky="nsew", padx=(8, 0))
+        panel.columnconfigure(0, weight=1)
+        panel.rowconfigure(9, weight=1)
+        self.dnd3r_texts = {}
+        specs = [
+            ("职业", "classes", 3),
+            ("专长", "feats", 4),
+            ("魔法", "spells", 5),
+            ("物品", "items", 5),
+        ]
+        row = 0
+        for label, key, height in specs:
+            ttk.Label(panel, text=f"{label}（每行一个）").grid(row=row, column=0, sticky="w", pady=(4, 1))
+            row += 1
+            frame = ttk.Frame(panel)
+            frame.grid(row=row, column=0, sticky="ew")
+            frame.columnconfigure(0, weight=1)
+            text = tk.Text(frame, wrap="word", height=height)
+            text.grid(row=0, column=0, sticky="ew")
+            scroll = ttk.Scrollbar(frame, orient="vertical", command=text.yview)
+            scroll.grid(row=0, column=1, sticky="ns")
+            text.configure(yscrollcommand=scroll.set)
+            self.dnd3r_texts[key] = text
+            row += 1
+        ttk.Button(panel, text="重新计算任务卡", command=self.refresh_3r_task_card).grid(row=row, column=0, sticky="ew", pady=(8, 4))
+        row += 1
+        self.dnd3r_task_text = tk.Text(panel, wrap="word", height=10)
+        self.dnd3r_task_text.grid(row=row, column=0, sticky="nsew")
+
+    def current_output_character_id(self):
+        raw = self.output_character_var.get()
+        return raw.split("|", 1)[0].strip() if raw else ""
+
+    def load_3r_panel_for_selected(self):
+        if not hasattr(self, "dnd3r_texts"):
+            return
+        ch = self.get_character(self.current_output_character_id())
+        data = ch.get("dnd3r", {}) if ch else {}
+        for key, text in self.dnd3r_texts.items():
+            text.delete("1.0", "end")
+            value = data.get(key, [])
+            if isinstance(value, str):
+                lines = [value]
+            else:
+                lines = [str(x) for x in value]
+            text.insert("1.0", "\n".join(lines))
+        self.refresh_3r_task_card()
+
+    def read_3r_panel(self):
+        return {
+            key: [x.strip() for x in text.get("1.0", "end").splitlines() if x.strip()]
+            for key, text in self.dnd3r_texts.items()
+        }
+
+    def empty_3r_data(self):
+        return {"classes": [], "feats": [], "spells": [], "items": []}
+
+    def save_3r_panel(self):
+        ch = self.get_character(self.current_output_character_id())
+        if not ch:
+            return
+        ch["dnd3r"] = self.read_3r_panel()
+        self.save_data()
+        self.refresh_3r_task_card()
+        self.show_save_success(ch["id"])
+
+    def refresh_3r_task_card(self):
+        if not hasattr(self, "dnd3r_task_text"):
+            return
+        data = self.read_3r_panel()
+        tasks = self.build_3r_tasks(data)
+        self.dnd3r_task_text.delete("1.0", "end")
+        self.dnd3r_task_text.insert("1.0", "\n".join(tasks))
+
+    def build_3r_tasks(self, data):
+        tasks = ["# 3R 自动计算任务卡", ""]
+        if data.get("classes"):
+            tasks += ["## 职业", *[f"- 确认职业等级与职业能力：{x}" for x in data["classes"]], ""]
+        if data.get("feats"):
+            tasks += ["## 专长", *[f"- 检查前置条件、加值与适用场景：{x}" for x in data["feats"]], ""]
+        if data.get("spells"):
+            tasks += ["## 魔法", *[f"- 检查法术等级、豁免、施法时间、持续时间与材料：{x}" for x in data["spells"]], ""]
+        if data.get("items"):
+            tasks += ["## 物品", *[f"- 检查价格、重量、装备部位、使用次数与规则效果：{x}" for x in data["items"]], ""]
+        if len(tasks) == 2:
+            tasks.append("尚未填写 3R 列表。")
+        return tasks
 
     def refresh_all(self):
         self.refresh_entries()
@@ -672,6 +767,7 @@ class KnowledgeApp(tk.Tk):
         self.output_character_combo["values"] = choices
         if choices and not self.output_character_var.get():
             self.output_character_var.set(choices[0])
+        self.load_3r_panel_for_selected()
 
     def configure_tree_tags(self, tree):
         tree.tag_configure("category", foreground="#555555")
@@ -1464,6 +1560,7 @@ class KnowledgeApp(tk.Tk):
             "knows": [],
             "unknown": [],
             "misunderstandings": [],
+            "dnd3r": self.empty_3r_data(),
         }
         self.data.setdefault("characters", []).append(ch)
         self.selected_character_id = character_id
@@ -1525,6 +1622,7 @@ class KnowledgeApp(tk.Tk):
                 "knows": self.lines("character_knows"),
                 "unknown": self.lines("character_unknown"),
                 "misunderstandings": self.lines("character_misunderstandings"),
+                "dnd3r": existing.get("dnd3r", self.empty_3r_data()),
             }
         )
         existing.update(extra)
@@ -1589,6 +1687,8 @@ class KnowledgeApp(tk.Tk):
             parts += ["## 个人经历", ch["personalHistory"], ""]
         if ch.get("speechStyle"):
             parts += ["## 说话风格", ch["speechStyle"], ""]
+        if ch.get("dnd3r"):
+            parts += self.format_3r_context(ch.get("dnd3r", {}))
         extra = {k: v for k, v in ch.items() if k not in CORE_CHARACTER_KEYS}
         if extra:
             parts.append("## 扩展设定")
@@ -1627,6 +1727,32 @@ class KnowledgeApp(tk.Tk):
             parts.append("")
         self.output_text.delete("1.0", "end")
         self.output_text.insert("1.0", "\n".join(parts))
+        self.load_3r_panel_for_selected()
+
+    def format_3r_context(self, data):
+        labels = [
+            ("classes", "职业"),
+            ("feats", "专长"),
+            ("spells", "魔法"),
+            ("items", "物品"),
+        ]
+        parts = ["## 3R 规则栏位"]
+        has_content = False
+        for key, label in labels:
+            values = data.get(key, [])
+            if isinstance(values, str):
+                values = [values]
+            values = [str(x) for x in values if str(x).strip()]
+            if values:
+                has_content = True
+                parts.append(f"### {label}")
+                parts.extend(f"- {x}" for x in values)
+        if has_content:
+            parts.append("")
+            parts.extend(self.build_3r_tasks(data))
+            parts.append("")
+            return parts
+        return []
 
     def copy_output(self):
         text = self.output_text.get("1.0", "end").strip()
