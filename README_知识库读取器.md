@@ -126,3 +126,20 @@ python -m PyInstaller --onefile --windowed --name Mellyris-Character-Knowledge-E
 ```text
 dist/Mellyris-Character-Knowledge-Editor.exe
 ```
+
+## External Rules Reference
+
+The top menu `外部引用` opens a separate rules reference library. It is intended for D&D 3R-style reference data such as races, classes, feats, spells, and items.
+
+The rules reference library uses its own folder and does not mix with character knowledge:
+
+```text
+rules/
+  races/
+  classes/
+  feats/
+  spells/
+  items/
+```
+
+At this stage the menu and browser are provided first. Large-scale rule table import can be added later.

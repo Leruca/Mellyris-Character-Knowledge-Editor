@@ -1,5 +1,6 @@
 import copy
 import json
+import os
 import re
 import tkinter as tk
 from pathlib import Path
@@ -8,9 +9,17 @@ from tkinter import filedialog, messagebox, ttk
 
 APP_TITLE = "Mellyris-Character-Knowledge-Editor"
 DATA_DIR = Path("knowledge_base")
+RULES_DIR = Path("rules")
 LEGACY_DATA_FILE = Path("knowledge_base.json")
 ENTRY_DIR_NAME = "entries"
 CHARACTER_DIR_NAME = "characters"
+RULE_DIR_NAMES = {
+    "races": "种族",
+    "classes": "职业",
+    "feats": "专长",
+    "spells": "魔法",
+    "items": "物品",
+}
 CORE_CHARACTER_KEYS = {
     "id",
     "name",
@@ -104,6 +113,34 @@ def default_data():
     }
 
 
+def default_rules():
+    return {
+        "schema": 1,
+        "rules": [
+            {
+                "id": "rule.race.example",
+                "type": "races",
+                "name": "示例种族",
+                "category": "3R/种族",
+                "summary": "用于说明外部规则引用的示例种族。",
+                "source": "3R 玩家手册",
+                "tags": ["示例"],
+                "content": "这里填写种族特性、属性调整、体型、速度、语言等参考内容。",
+            },
+            {
+                "id": "rule.class.example",
+                "type": "classes",
+                "name": "示例职业",
+                "category": "3R/职业",
+                "summary": "用于说明外部规则引用的示例职业。",
+                "source": "3R 玩家手册",
+                "tags": ["示例"],
+                "content": "这里填写生命骰、BAB、豁免、职业技能、职业能力等参考内容。",
+            },
+        ],
+    }
+
+
 class HoverPreview:
     def __init__(self, root):
         self.root = root
@@ -145,6 +182,8 @@ class KnowledgeApp(tk.Tk):
 
         self.data_path = DATA_DIR
         self.data = self.load_data(self.data_path)
+        self.rules_path = RULES_DIR
+        self.rules_data = self.load_rules(self.rules_path)
         self.selected_entry_id = None
         self.selected_character_id = None
         self.drag_info = None
@@ -191,6 +230,29 @@ class KnowledgeApp(tk.Tk):
     def load_json_file(self, path):
         with path.open("r", encoding="utf-8-sig") as f:
             return json.load(f)
+
+    def load_rules(self, path):
+        path.mkdir(parents=True, exist_ok=True)
+        rules = []
+        for folder in RULE_DIR_NAMES:
+            for item_path in sorted((path / folder).glob("*.json")):
+                rules.append(self.load_json_file(item_path))
+        if not rules:
+            data = default_rules()
+            self.save_rules(path, data)
+            return data
+        return {"schema": 1, "rules": rules}
+
+    def save_rules(self, path=None, data=None):
+        path = path or self.rules_path
+        data = data or self.rules_data
+        saved = []
+        for folder in RULE_DIR_NAMES:
+            folder_path = path / folder
+            folder_path.mkdir(parents=True, exist_ok=True)
+            items = [x for x in data.get("rules", []) if x.get("type") == folder]
+            saved.extend(self.save_items(folder_path, items))
+        return saved
 
     def save_data(self, path=None, data=None, only_changed=False):
         path = path or self.data_path
@@ -319,6 +381,7 @@ class KnowledgeApp(tk.Tk):
     def create_widgets(self):
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
+        self.create_menu()
 
         toolbar = ttk.Frame(self, padding=(8, 6))
         toolbar.grid(row=0, column=0, sticky="ew")
@@ -338,6 +401,98 @@ class KnowledgeApp(tk.Tk):
         self.create_character_tab()
         self.create_output_tab()
         ttk.Label(self, textvariable=self.status_var, anchor="w", padding=(8, 4)).grid(row=2, column=0, sticky="ew")
+
+    def create_menu(self):
+        menu_bar = tk.Menu(self)
+        reference_menu = tk.Menu(menu_bar, tearoff=0)
+        reference_menu.add_command(label="打开外部引用库", command=self.open_rules_window)
+        reference_menu.add_separator()
+        for rule_type, label in RULE_DIR_NAMES.items():
+            reference_menu.add_command(label=label, command=lambda t=rule_type: self.open_rules_window(t))
+        menu_bar.add_cascade(label="外部引用", menu=reference_menu)
+        self.config(menu=menu_bar)
+
+    def open_rules_window(self, initial_type=None):
+        window = tk.Toplevel(self)
+        window.title("外部引用库")
+        window.geometry("900x620")
+        window.minsize(720, 480)
+        window.columnconfigure(0, weight=1)
+        window.columnconfigure(1, weight=2)
+        window.rowconfigure(1, weight=1)
+
+        top = ttk.Frame(window, padding=(8, 6))
+        top.grid(row=0, column=0, columnspan=2, sticky="ew")
+        ttk.Label(top, text="分类").pack(side="left")
+        type_var = tk.StringVar(value=initial_type or "all")
+        type_combo = ttk.Combobox(
+            top,
+            textvariable=type_var,
+            state="readonly",
+            values=["all"] + list(RULE_DIR_NAMES.keys()),
+            width=18,
+        )
+        type_combo.pack(side="left", padx=6)
+        ttk.Button(top, text="刷新", command=lambda: refresh()).pack(side="left", padx=4)
+        ttk.Button(top, text="打开 rules 文件夹", command=lambda: self.open_path(self.rules_path)).pack(side="left", padx=4)
+
+        tree = ttk.Treeview(window, show="tree")
+        tree.grid(row=1, column=0, sticky="nsew", padx=(8, 4), pady=(0, 8))
+        detail = tk.Text(window, wrap="word")
+        detail.grid(row=1, column=1, sticky="nsew", padx=(4, 8), pady=(0, 8))
+
+        def refresh():
+            tree.delete(*tree.get_children())
+            selected_type = type_var.get()
+            for rule in self.rules_data.get("rules", []):
+                rule_type = rule.get("type", "")
+                if selected_type != "all" and rule_type != selected_type:
+                    continue
+                group = RULE_DIR_NAMES.get(rule_type, rule_type or "其他")
+                if not tree.exists(group):
+                    tree.insert("", "end", iid=group, text=group, open=True, values=("category", group))
+                label = rule.get("name", rule.get("id", "未命名"))
+                tree.insert(group, "end", iid=rule["id"], text=label, values=("rule", rule["id"]))
+
+        def show_detail(_event=None):
+            selected = tree.selection()
+            detail.delete("1.0", "end")
+            if not selected:
+                return
+            rule = self.get_rule(selected[0])
+            if not rule:
+                return
+            parts = [
+                f"# {rule.get('name', rule.get('id'))}",
+                "",
+                f"- ID: {rule.get('id', '')}",
+                f"- 类型: {RULE_DIR_NAMES.get(rule.get('type', ''), rule.get('type', ''))}",
+                f"- 分类: {rule.get('category', '')}",
+                f"- 来源: {rule.get('source', '')}",
+                f"- 标签: {', '.join(rule.get('tags', []))}",
+                "",
+                "## 摘要",
+                rule.get("summary", ""),
+                "",
+                "## 内容",
+                rule.get("content", ""),
+            ]
+            detail.insert("1.0", "\n".join(parts))
+
+        type_combo.bind("<<ComboboxSelected>>", lambda _event: refresh())
+        tree.bind("<<TreeviewSelect>>", show_detail)
+        refresh()
+
+    def get_rule(self, rule_id):
+        return next((x for x in self.rules_data.get("rules", []) if x.get("id") == rule_id), None)
+
+    def open_path(self, path):
+        path = Path(path)
+        path.mkdir(parents=True, exist_ok=True)
+        try:
+            os.startfile(path)
+        except OSError as exc:
+            messagebox.showerror("错误", f"无法打开路径：\n{exc}")
 
     def create_entry_tab(self):
         tab = ttk.Frame(self.tabs, padding=8)
