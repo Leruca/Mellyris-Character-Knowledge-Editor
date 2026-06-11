@@ -1,6 +1,7 @@
 import copy
 import json
 import os
+import random
 import re
 import tkinter as tk
 from pathlib import Path
@@ -675,31 +676,49 @@ class KnowledgeApp(tk.Tk):
         self.create_character_dnd_panel(form_area)
 
     def create_character_dnd_panel(self, parent):
-        panel = ttk.LabelFrame(parent, text="DND 设定引用")
+        panel = ttk.LabelFrame(parent, text="DND面板")
         parent.add(panel, weight=2)
         panel.columnconfigure(0, weight=1)
-        panel.rowconfigure(10, weight=1)
+        panel.rowconfigure(14, weight=1)
+        self.character_dnd_collapsed = tk.BooleanVar(value=False)
         self.character_dnd_texts = {}
+        self.character_dnd_stat_vars = {}
 
-        ttk.Label(panel, text="种族引用 ID").grid(row=0, column=0, sticky="w", pady=(4, 1))
+        ttk.Button(panel, text="折叠/展开", command=self.toggle_character_dnd_panel).grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        self.character_dnd_body = ttk.Frame(panel)
+        self.character_dnd_body.grid(row=1, column=0, sticky="nsew")
+        self.character_dnd_body.columnconfigure(0, weight=1)
+        self.character_dnd_body.rowconfigure(13, weight=1)
+
+        stats_frame = ttk.LabelFrame(self.character_dnd_body, text="基础属性")
+        stats_frame.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        for index, key in enumerate(["str", "dex", "con", "int", "wis", "cha"]):
+            label = {"str": "力量", "dex": "敏捷", "con": "体质", "int": "智力", "wis": "感知", "cha": "魅力"}[key]
+            ttk.Label(stats_frame, text=label).grid(row=index // 3 * 2, column=index % 3, sticky="w", padx=2)
+            var = tk.StringVar(value="10")
+            ttk.Entry(stats_frame, textvariable=var, width=6).grid(row=index // 3 * 2 + 1, column=index % 3, sticky="ew", padx=2, pady=(0, 4))
+            self.character_dnd_stat_vars[key] = var
+        ttk.Button(stats_frame, text="随机生成属性", command=self.randomize_character_stats).grid(row=4, column=0, columnspan=3, sticky="ew", pady=(4, 0))
+
+        ttk.Label(self.character_dnd_body, text="种族引用 ID").grid(row=1, column=0, sticky="w", pady=(4, 1))
         self.character_dnd_race_var = tk.StringVar()
-        race_entry = ttk.Entry(panel, textvariable=self.character_dnd_race_var)
-        race_entry.grid(row=1, column=0, sticky="ew", pady=(0, 4))
+        race_entry = ttk.Entry(self.character_dnd_body, textvariable=self.character_dnd_race_var)
+        race_entry.grid(row=2, column=0, sticky="ew", pady=(0, 4))
         self.bind_reference_entry(race_entry)
 
-        ttk.Label(panel, text="职业引用 ID（每行一个）").grid(row=2, column=0, sticky="w", pady=(4, 1))
-        self.character_dnd_texts["classes"] = self.create_small_text(panel, 3, 3)
-        ttk.Label(panel, text="专长引用 ID（每行一个）").grid(row=4, column=0, sticky="w", pady=(4, 1))
-        self.character_dnd_texts["feats"] = self.create_small_text(panel, 5, 4)
-        ttk.Label(panel, text="魔法引用 ID（每行一个）").grid(row=6, column=0, sticky="w", pady=(4, 1))
-        self.character_dnd_texts["spells"] = self.create_small_text(panel, 7, 4)
-        ttk.Label(panel, text="物品引用 ID（每行一个）").grid(row=8, column=0, sticky="w", pady=(4, 1))
-        self.character_dnd_texts["items"] = self.create_small_text(panel, 9, 4)
+        ttk.Label(self.character_dnd_body, text="职业引用 ID + 等级（每行一个，例如 rule.class.fighter 3）").grid(row=3, column=0, sticky="w", pady=(4, 1))
+        self.character_dnd_texts["classes"] = self.create_small_text(self.character_dnd_body, 4, 3)
+        ttk.Label(self.character_dnd_body, text="专长引用 ID（每行一个）").grid(row=5, column=0, sticky="w", pady=(4, 1))
+        self.character_dnd_texts["feats"] = self.create_small_text(self.character_dnd_body, 6, 4)
+        ttk.Label(self.character_dnd_body, text="魔法引用 ID（每行一个）").grid(row=7, column=0, sticky="w", pady=(4, 1))
+        self.character_dnd_texts["spells"] = self.create_small_text(self.character_dnd_body, 8, 4)
+        ttk.Label(self.character_dnd_body, text="物品引用 ID（每行一个）").grid(row=9, column=0, sticky="w", pady=(4, 1))
+        self.character_dnd_texts["items"] = self.create_small_text(self.character_dnd_body, 10, 4)
 
-        self.character_dnd_preview = tk.Text(panel, wrap="word", height=8)
-        self.character_dnd_preview.grid(row=10, column=0, sticky="nsew", pady=(8, 4))
-        buttons = ttk.Frame(panel)
-        buttons.grid(row=11, column=0, sticky="ew")
+        self.character_dnd_preview = tk.Text(self.character_dnd_body, wrap="word", height=8)
+        self.character_dnd_preview.grid(row=11, column=0, sticky="nsew", pady=(8, 4))
+        buttons = ttk.Frame(self.character_dnd_body)
+        buttons.grid(row=12, column=0, sticky="ew")
         ttk.Button(buttons, text="刷新引用预览", command=self.refresh_character_dnd_preview).pack(side="left", padx=2)
 
     def create_small_text(self, parent, row, height):
@@ -714,10 +733,27 @@ class KnowledgeApp(tk.Tk):
         self.bind_reference_text(text)
         return text
 
+    def toggle_character_dnd_panel(self):
+        if self.character_dnd_collapsed.get():
+            self.character_dnd_body.grid()
+            self.character_dnd_collapsed.set(False)
+        else:
+            self.character_dnd_body.grid_remove()
+            self.character_dnd_collapsed.set(True)
+
+    def randomize_character_stats(self):
+        for key, var in self.character_dnd_stat_vars.items():
+            rolls = sorted([random.randint(1, 6) for _ in range(4)])
+            var.set(str(sum(rolls[1:])))
+        self.refresh_character_dnd_preview()
+
     def load_character_dnd_panel(self, ch):
         if not hasattr(self, "character_dnd_texts"):
             return
         data = ch.get("dnd3r", self.empty_3r_data())
+        stats = data.get("stats", {})
+        for key, var in self.character_dnd_stat_vars.items():
+            var.set(str(stats.get(key, "10")))
         self.character_dnd_race_var.set(data.get("race", ""))
         for key, text in self.character_dnd_texts.items():
             text.delete("1.0", "end")
@@ -732,16 +768,35 @@ class KnowledgeApp(tk.Tk):
     def read_character_dnd_panel(self):
         if not hasattr(self, "character_dnd_texts"):
             return self.empty_3r_data()
-        data = {"race": self.character_dnd_race_var.get().strip()}
+        data = {
+            "stats": {key: self.parse_int(var.get(), 10) for key, var in self.character_dnd_stat_vars.items()},
+            "race": self.character_dnd_race_var.get().strip(),
+        }
         for key, text in self.character_dnd_texts.items():
             data[key] = [x.strip() for x in text.get("1.0", "end").splitlines() if x.strip()]
         return data
+
+    def parse_int(self, value, default=0):
+        try:
+            return int(str(value).strip())
+        except (TypeError, ValueError):
+            return default
+
+    def parse_class_line(self, line):
+        parts = line.split()
+        if not parts:
+            return "", 0
+        if len(parts) >= 2 and parts[-1].isdigit():
+            return " ".join(parts[:-1]), int(parts[-1])
+        return parts[0], 1
 
     def refresh_character_dnd_preview(self):
         if not hasattr(self, "character_dnd_preview"):
             return
         data = self.read_character_dnd_panel()
         lines = ["# DND 引用预览", ""]
+        has_content = any(data.get(key) for key in ["race", "classes", "feats", "spells", "items"])
+        lines.extend(self.build_dnd_stat_preview(data))
         sections = [("race", "种族"), ("classes", "职业"), ("feats", "专长"), ("spells", "魔法"), ("items", "物品")]
         for key, label in sections:
             values = data.get(key, [])
@@ -751,16 +806,73 @@ class KnowledgeApp(tk.Tk):
                 continue
             lines.append(f"## {label}")
             for value in values:
-                rule = self.get_rule(value)
+                rule_id = self.parse_class_line(value)[0] if key == "classes" else value
+                rule = self.get_rule(rule_id)
                 if rule:
-                    lines.append(f"- {rule.get('name', value)} ({value})")
+                    if key == "classes":
+                        _rid, level = self.parse_class_line(value)
+                        lines.append(f"- {rule.get('name', rule_id)} {level}级 ({rule_id})")
+                    else:
+                        lines.append(f"- {rule.get('name', rule_id)} ({rule_id})")
                 else:
                     lines.append(f"- 缺失引用：{value}")
             lines.append("")
-        if len(lines) == 2:
+        lines.extend(self.build_dnd_class_calculation(data))
+        if not has_content:
             lines.append("尚未填写 DND 引用。")
         self.character_dnd_preview.delete("1.0", "end")
         self.character_dnd_preview.insert("1.0", "\n".join(lines))
+
+    def build_dnd_stat_preview(self, data):
+        stats = data.get("stats", {})
+        labels = {"str": "力量", "dex": "敏捷", "con": "体质", "int": "智力", "wis": "感知", "cha": "魅力"}
+        if not stats:
+            return []
+        lines = ["## 基础属性"]
+        for key, label in labels.items():
+            value = self.parse_int(stats.get(key), 10)
+            mod = (value - 10) // 2
+            lines.append(f"- {label} {value}（调整值 {mod:+d}）")
+        lines.append("")
+        return lines
+
+    def build_dnd_class_calculation(self, data):
+        class_lines = data.get("classes", [])
+        if not class_lines:
+            return []
+        con_mod = (self.parse_int(data.get("stats", {}).get("con"), 10) - 10) // 2
+        int_mod = (self.parse_int(data.get("stats", {}).get("int"), 10) - 10) // 2
+        total_bab = 0
+        total_skill_points = 0
+        hp_parts = []
+        lines = ["## 自动计算"]
+        for class_line in class_lines:
+            rule_id, level = self.parse_class_line(class_line)
+            rule = self.get_rule(rule_id)
+            if not rule:
+                continue
+            hit_die = self.parse_int(str(rule.get("hitDie", "")).replace("d", ""), 0)
+            bab_type = rule.get("bab", "")
+            skill_base = self.parse_int(rule.get("skillPoints", ""), 0)
+            hp_rolls = [random.randint(1, hit_die) if hit_die else 0 for _ in range(level)]
+            hp_total = sum(hp_rolls) + con_mod * level
+            hp_parts.append(f"{rule.get('name', rule_id)}: {' + '.join(str(x) for x in hp_rolls)} + 体质调整{con_mod}x{level} = {hp_total}")
+            total_bab += self.calculate_bab(bab_type, level)
+            total_skill_points += max(1, skill_base + int_mod) * level
+        if hp_parts:
+            lines.append("### 生命骰")
+            lines.extend(f"- {x}" for x in hp_parts)
+        lines.append(f"- BAB 合计：+{total_bab}")
+        lines.append(f"- 技能点合计：{total_skill_points}")
+        lines.append("")
+        return lines
+
+    def calculate_bab(self, bab_type, level):
+        if bab_type == "高":
+            return level
+        if bab_type == "中":
+            return level * 3 // 4
+        return level // 2
 
     def create_rule_tabs(self):
         self.rule_trees = {}

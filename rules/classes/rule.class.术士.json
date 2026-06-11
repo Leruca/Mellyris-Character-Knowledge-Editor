@@ -1,0 +1,12 @@
+{
+  "id": "rule.class.术士",
+  "type": "classes",
+  "name": "术士",
+  "category": "3R/职业/核心",
+  "source": "3R 玩家手册",
+  "hitDie": "4",
+  "bab": "低",
+  "saves": "强韧低，反射低，意志高",
+  "skillPoints": "2",
+  "description": "本职技能：唬骗、专注、手艺、神秘知识、专业、法术辨识\n武器擅长：简易武器"
+}
