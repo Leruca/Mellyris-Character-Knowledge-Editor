@@ -1,4 +1,6 @@
-# 角色知识库读取器
+# Mellyris-Character-Knowledge-Editor
+
+GitHub: [Mellyris-Character-Knowledge-Editor](https://github.com/Leruca/Mellyris-Character-Knowledge-Editor)
 
 这是一个本地 JSON 知识库 GUI 工具，用于角色扮演设定管理。
 
@@ -114,11 +116,11 @@ python knowledge_reader_gui.py
 安装 PyInstaller 后：
 
 ```powershell
-python -m PyInstaller --onefile --windowed --name 角色知识库读取器 knowledge_reader_gui.py
+python -m PyInstaller --onefile --windowed --name Mellyris-Character-Knowledge-Editor knowledge_reader_gui.py
 ```
 
 生成的 exe 位于：
 
 ```text
-dist/角色知识库读取器.exe
+dist/Mellyris-Character-Knowledge-Editor.exe
 ```

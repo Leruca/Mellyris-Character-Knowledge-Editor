@@ -6,7 +6,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 
-APP_TITLE = "角色知识库读取器"
+APP_TITLE = "Mellyris-Character-Knowledge-Editor"
 DATA_DIR = Path("knowledge_base")
 LEGACY_DATA_FILE = Path("knowledge_base.json")
 ENTRY_DIR_NAME = "entries"
