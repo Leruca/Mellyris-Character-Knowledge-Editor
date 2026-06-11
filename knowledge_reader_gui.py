@@ -14,6 +14,7 @@ RULES_DIR = Path("rules")
 LEGACY_DATA_FILE = Path("knowledge_base.json")
 ENTRY_DIR_NAME = "entries"
 CHARACTER_DIR_NAME = "characters"
+MAP_DIR_NAME = "maps"
 RULE_TYPES = {
     "races": {
         "label": "种族",
@@ -99,6 +100,14 @@ CORE_CHARACTER_KEYS = {
     "unknown",
     "misunderstandings",
     "dnd3r",
+}
+CORE_MAP_KEYS = {
+    "id",
+    "name",
+    "parent",
+    "level",
+    "description",
+    "relatedCharacters",
 }
 
 
@@ -250,6 +259,7 @@ class KnowledgeApp(tk.Tk):
         self.rules_data = self.load_rules(self.rules_path)
         self.selected_entry_id = None
         self.selected_character_id = None
+        self.selected_map_id = None
         self.character_dnd_pane = None
         self.drag_info = None
         self.drag_target = None
@@ -282,12 +292,14 @@ class KnowledgeApp(tk.Tk):
         return data
 
     def load_data_dir(self, path):
-        data = {"schema": 1, "entries": [], "characters": []}
+        data = {"schema": 1, "entries": [], "characters": [], "maps": []}
         for item_path in sorted((path / ENTRY_DIR_NAME).glob("*.json")):
             data["entries"].append(self.load_json_file(item_path))
         for item_path in sorted((path / CHARACTER_DIR_NAME).glob("*.json")):
             data["characters"].append(self.load_json_file(item_path))
-        if not data["entries"] and not data["characters"]:
+        for item_path in sorted((path / MAP_DIR_NAME).glob("*.json")):
+            data["maps"].append(self.load_json_file(item_path))
+        if not data["entries"] and not data["characters"] and not data["maps"]:
             data = default_data()
             self.save_data(path, data)
         return data
@@ -334,11 +346,14 @@ class KnowledgeApp(tk.Tk):
     def save_data_dir(self, path, data, only_changed=False):
         entries_dir = path / ENTRY_DIR_NAME
         characters_dir = path / CHARACTER_DIR_NAME
+        maps_dir = path / MAP_DIR_NAME
         entries_dir.mkdir(parents=True, exist_ok=True)
         characters_dir.mkdir(parents=True, exist_ok=True)
+        maps_dir.mkdir(parents=True, exist_ok=True)
         saved = []
         saved.extend(self.save_items(entries_dir, data.get("entries", []), only_changed=only_changed))
         saved.extend(self.save_items(characters_dir, data.get("characters", []), only_changed=only_changed))
+        saved.extend(self.save_items(maps_dir, data.get("maps", []), only_changed=only_changed))
         return saved
 
     def save_workspace(self, data_path=None, rules_path=None, only_changed=False):
@@ -353,6 +368,8 @@ class KnowledgeApp(tk.Tk):
         for item in items:
             file_path = folder / f"{self.safe_filename(item['id'])}.json"
             expected.add(file_path.name)
+            if folder.name == MAP_DIR_NAME:
+                item.pop("category", None)
             text = json.dumps(item, ensure_ascii=False, indent=2)
             if only_changed and file_path.exists() and file_path.read_text(encoding="utf-8-sig") == text:
                 continue
@@ -376,6 +393,7 @@ class KnowledgeApp(tk.Tk):
             "data": copy.deepcopy(self.data),
             "selected_entry_id": self.selected_entry_id,
             "selected_character_id": self.selected_character_id,
+            "selected_map_id": getattr(self, "selected_map_id", None),
         }
 
     def push_undo_state(self):
@@ -414,6 +432,7 @@ class KnowledgeApp(tk.Tk):
         self.data = copy.deepcopy(state["data"])
         self.selected_entry_id = state.get("selected_entry_id")
         self.selected_character_id = state.get("selected_character_id")
+        self.selected_map_id = state.get("selected_map_id")
         self.save_data()
         self.refresh_all()
         self.restore_history_selection()
@@ -430,6 +449,12 @@ class KnowledgeApp(tk.Tk):
             self.character_tree.selection_set(self.selected_character_id)
             self.character_tree.see(self.selected_character_id)
             self.load_character_form(self.get_character(self.selected_character_id))
+            return
+        if self.selected_map_id and self.get_map(self.selected_map_id):
+            self.tabs.select(2)
+            self.map_tree.selection_set(self.selected_map_id)
+            self.map_tree.see(self.selected_map_id)
+            self.load_map_form(self.get_map(self.selected_map_id))
 
     def undo_history(self, _event=None):
         if not self.undo_stack:
@@ -461,7 +486,7 @@ class KnowledgeApp(tk.Tk):
         ttk.Button(toolbar, text="导入旧 JSON", command=self.open_file).grid(row=0, column=1, padx=3)
         ttk.Button(toolbar, text="全部保存", command=self.save_current).grid(row=0, column=2, padx=3)
         ttk.Button(toolbar, text="另存文件夹", command=self.save_as).grid(row=0, column=3, padx=3)
-        ttk.Button(toolbar, text="校验引用", command=self.validate_refs).grid(row=0, column=4, padx=3)
+        ttk.Button(toolbar, text="整体校验", command=self.validate_refs).grid(row=0, column=4, padx=3)
         self.path_label = ttk.Label(toolbar, text=str(self.data_path.resolve()))
         self.path_label.grid(row=0, column=5, sticky="e")
 
@@ -469,6 +494,7 @@ class KnowledgeApp(tk.Tk):
         self.tabs.grid(row=1, column=0, sticky="nsew")
         self.create_entry_tab()
         self.create_character_tab()
+        self.create_map_tab()
         self.create_rule_tabs()
         self.create_output_tab()
         ttk.Label(self, textvariable=self.status_var, anchor="w", padding=(8, 4)).grid(row=2, column=0, sticky="ew")
@@ -509,7 +535,7 @@ class KnowledgeApp(tk.Tk):
         form = ttk.Frame(tab)
         form.grid(row=1, column=1, sticky="nsew")
         form.columnconfigure(1, weight=1)
-        form.rowconfigure(5, weight=1)
+        form.rowconfigure(4, weight=1)
 
         self.entry_vars = {
             "id": tk.StringVar(),
@@ -624,7 +650,6 @@ class KnowledgeApp(tk.Tk):
             "name": tk.StringVar(),
             "category": tk.StringVar(),
             "level": tk.StringVar(value="1"),
-            "parent": tk.StringVar(),
             "age": tk.StringVar(),
             "gender": tk.StringVar(),
             "species": tk.StringVar(),
@@ -633,7 +658,6 @@ class KnowledgeApp(tk.Tk):
             ("ID", "id"),
             ("名称", "name"),
             ("分类路径", "category"),
-            ("父条目 ID", "parent"),
             ("重要程度 1-5", "level"),
             ("年龄", "age"),
             ("性别", "gender"),
@@ -649,7 +673,6 @@ class KnowledgeApp(tk.Tk):
             widget.bind("<MouseWheel>", scroll_outer)
             self.character_widgets[key] = widget
         self.bind_category_autocomplete(self.character_widgets["category"])
-        self.bind_reference_entry(self.character_widgets["parent"])
 
         current_row = len(labels)
         species_separator = ttk.Separator(form, orient="horizontal")
@@ -707,21 +730,120 @@ class KnowledgeApp(tk.Tk):
         self.create_character_dnd_panel(form_area)
         self.toggle_character_dnd_panel()
 
+    def create_map_tab(self):
+        tab = ttk.Frame(self.tabs, padding=8)
+        self.tabs.add(tab, text="地图")
+        tab.columnconfigure(0, weight=1)
+        tab.columnconfigure(1, weight=2)
+        tab.rowconfigure(1, weight=1)
+
+        search_frame = ttk.Frame(tab)
+        search_frame.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+        search_frame.columnconfigure(1, weight=1)
+        ttk.Label(search_frame, text="搜索").grid(row=0, column=0, padx=(0, 6))
+        self.map_search_var = tk.StringVar()
+        self.map_search_var.trace_add("write", lambda *_: self.refresh_maps())
+        ttk.Entry(search_frame, textvariable=self.map_search_var).grid(row=0, column=1, sticky="ew")
+
+        left = ttk.Frame(tab)
+        left.grid(row=1, column=0, sticky="nsew", padx=(0, 8))
+        left.rowconfigure(0, weight=1)
+        left.columnconfigure(0, weight=1)
+        self.map_tree = ttk.Treeview(left, show="tree")
+        self.map_tree.grid(row=0, column=0, sticky="nsew")
+        self.configure_tree_tags(self.map_tree)
+        self.map_tree.bind("<<TreeviewSelect>>", self.on_map_select)
+        self.bind_tree_tools(self.map_tree, "map")
+        map_scroll = ttk.Scrollbar(left, orient="vertical", command=self.map_tree.yview)
+        map_scroll.grid(row=0, column=1, sticky="ns")
+        self.map_tree.configure(yscrollcommand=map_scroll.set)
+
+        buttons = ttk.Frame(left)
+        buttons.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        ttk.Button(buttons, text="新增地图", command=self.new_map).pack(side="left", padx=2)
+        ttk.Button(buttons, text="删除地图", command=self.delete_map).pack(side="left", padx=2)
+
+        form = ttk.Frame(tab)
+        form.grid(row=1, column=1, sticky="nsew")
+        form.columnconfigure(1, weight=1)
+        form.rowconfigure(5, weight=1)
+        self.map_vars = {
+            "id": tk.StringVar(),
+            "name": tk.StringVar(),
+            "parent": tk.StringVar(),
+            "level": tk.StringVar(value="1"),
+            "relatedCharacters": tk.StringVar(),
+        }
+        labels = [
+            ("ID", "id"),
+            ("名字", "name"),
+            ("父地图 ID", "parent"),
+            ("层级", "level"),
+        ]
+        self.map_widgets = {}
+        for row, (label, key) in enumerate(labels):
+            ttk.Label(form, text=label).grid(row=row, column=0, sticky="w", pady=2)
+            widget = ttk.Entry(form, textvariable=self.map_vars[key])
+            widget.grid(row=row, column=1, sticky="ew", pady=2)
+            self.map_widgets[key] = widget
+        self.bind_reference_entry(self.map_widgets["parent"], lambda: [x["id"] for x in self.data.get("maps", [])])
+
+        ttk.Label(form, text="描述").grid(row=4, column=0, sticky="nw", pady=2)
+        self.map_description = tk.Text(form, wrap="word", height=12)
+        self.map_description.grid(row=4, column=1, sticky="nsew", pady=2)
+        ttk.Label(form, text="关联角色 ID，逗号分隔").grid(row=5, column=0, sticky="w", pady=2)
+        related_entry = ttk.Entry(form, textvariable=self.map_vars["relatedCharacters"])
+        related_entry.grid(row=5, column=1, sticky="ew", pady=2)
+        self.bind_reference_entry(related_entry)
+        ttk.Button(form, text="保存地图", command=self.save_map_form).grid(row=6, column=1, sticky="e", pady=(8, 0))
+
     def create_character_dnd_panel(self, parent):
         self.character_dnd_pane = parent
         panel = ttk.LabelFrame(parent, text="DND面板")
         self.character_dnd_panel = panel
         parent.add(panel, weight=2)
         panel.columnconfigure(0, weight=1)
-        panel.rowconfigure(14, weight=1)
+        panel.rowconfigure(1, weight=1)
         self.character_dnd_collapsed = tk.BooleanVar(value=False)
         self.character_dnd_texts = {}
         self.character_dnd_stat_vars = {}
 
         self.character_dnd_toggle_button = ttk.Button(panel, text="隐藏 DND 面板", command=self.toggle_character_dnd_panel)
         self.character_dnd_toggle_button.grid(row=0, column=0, sticky="ew", pady=(0, 6))
-        self.character_dnd_body = ttk.Frame(panel)
-        self.character_dnd_body.grid(row=1, column=0, sticky="nsew")
+        dnd_scroll_frame = ttk.Frame(panel)
+        dnd_scroll_frame.grid(row=1, column=0, sticky="nsew")
+        dnd_scroll_frame.columnconfigure(0, weight=1)
+        dnd_scroll_frame.rowconfigure(0, weight=1)
+        dnd_canvas = tk.Canvas(dnd_scroll_frame, highlightthickness=0)
+        dnd_canvas.grid(row=0, column=0, sticky="nsew")
+        dnd_scroll = ttk.Scrollbar(dnd_scroll_frame, orient="vertical", command=dnd_canvas.yview)
+        dnd_scroll.grid(row=0, column=1, sticky="ns")
+        dnd_canvas.configure(yscrollcommand=dnd_scroll.set)
+        self.character_dnd_body = ttk.Frame(dnd_canvas)
+        dnd_window = dnd_canvas.create_window((0, 0), window=self.character_dnd_body, anchor="nw")
+
+        def update_dnd_scrollregion(_event=None):
+            dnd_canvas.configure(scrollregion=dnd_canvas.bbox("all"))
+
+        def update_dnd_width(event):
+            dnd_canvas.itemconfigure(dnd_window, width=event.width)
+
+        def scroll_dnd(event):
+            dnd_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+            return "break"
+
+        def bind_dnd_mousewheel(widget):
+            widget.bind("<MouseWheel>", scroll_dnd, add="+")
+            for child in widget.winfo_children():
+                if isinstance(child, tk.Text):
+                    continue
+                bind_dnd_mousewheel(child)
+
+        self.character_dnd_body.bind("<Configure>", update_dnd_scrollregion)
+        dnd_canvas.bind("<Configure>", update_dnd_width)
+        dnd_canvas.bind("<MouseWheel>", scroll_dnd, add="+")
+        dnd_scroll_frame.bind("<MouseWheel>", scroll_dnd, add="+")
+        panel.bind("<MouseWheel>", scroll_dnd, add="+")
         self.character_dnd_body.columnconfigure(0, weight=1)
         self.character_dnd_body.rowconfigure(13, weight=1)
 
@@ -755,6 +877,7 @@ class KnowledgeApp(tk.Tk):
         buttons = ttk.Frame(self.character_dnd_body)
         buttons.grid(row=12, column=0, sticky="ew")
         ttk.Button(buttons, text="刷新引用预览", command=self.refresh_character_dnd_preview).pack(side="left", padx=2)
+        bind_dnd_mousewheel(self.character_dnd_body)
 
     def create_small_text(self, parent, row, height):
         frame = ttk.Frame(parent)
@@ -1506,10 +1629,11 @@ class KnowledgeApp(tk.Tk):
     def refresh_all(self):
         self.refresh_entries()
         self.refresh_characters()
+        self.refresh_maps()
         self.refresh_output_combo()
         self.path_label.configure(text=f"知识库：{self.data_path.resolve()} | rules：{self.rules_path.resolve()}")
 
-    def refresh_tree(self, tree, rows, search):
+    def refresh_tree(self, tree, rows, search, use_categories=True):
         open_state = self.capture_tree_open_state(tree)
         tree.delete(*tree.get_children())
         nodes = {}
@@ -1524,7 +1648,7 @@ class KnowledgeApp(tk.Tk):
         children = {}
         roots = []
         for row in visible:
-            parent = row.get("parent", "")
+            parent = row.get("parent", "") if row["id"].startswith(("knowledge.", "map.")) else ""
             if parent and parent in row_by_id:
                 children.setdefault(parent, []).append(row)
             else:
@@ -1534,16 +1658,16 @@ class KnowledgeApp(tk.Tk):
             return (self.effective_level(item, row_by_id), item.get("title", item.get("name", item.get("id"))))
 
         def insert_row(row, parent_node):
-            prefix = "R" if row["id"].startswith("character.") else "L"
+            prefix = "R" if row["id"].startswith("character.") else ("M" if row["id"].startswith("map.") else "L")
             level = int(row.get("level", 1) or 1) if prefix == "R" else self.effective_level(row, row_by_id)
             label = f"◆ {prefix}{level}  {row.get('title', row.get('name', row.get('id')))}"
-            tag = "character_item" if row["id"].startswith("character.") else "entry_item"
+            tag = "character_item" if row["id"].startswith("character.") else ("map_item" if row["id"].startswith("map.") else "entry_item")
             node = tree.insert(parent_node, "end", iid=row["id"], text=label, values=("item", row["id"]), tags=(tag,))
             for child in sorted(children.get(row["id"], []), key=sort_key):
                 insert_row(child, node)
 
         for row in sorted(roots, key=lambda x: (x.get("category", ""), sort_key(x))):
-            parts = [p for p in row.get("category", "未分类").split("/") if p]
+            parts = [p for p in row.get("category", "未分类").split("/") if p] if use_categories else []
             parent = ""
             path = ""
             for part in parts:
@@ -1585,7 +1709,7 @@ class KnowledgeApp(tk.Tk):
         if not parent_id:
             return int(row.get("level", 1) or 1)
         row_by_id = row_by_id or {
-            x["id"]: x for x in self.data.get("entries", []) + self.data.get("characters", [])
+            x["id"]: x for x in self.data.get("entries", []) + self.data.get("characters", []) + self.data.get("maps", [])
         }
         parent = row_by_id.get(parent_id)
         if not parent:
@@ -1607,6 +1731,9 @@ class KnowledgeApp(tk.Tk):
     def refresh_characters(self):
         self.refresh_tree(self.character_tree, self.data.get("characters", []), self.character_search_var.get())
 
+    def refresh_maps(self):
+        self.refresh_tree(self.map_tree, self.data.get("maps", []), self.map_search_var.get(), use_categories=False)
+
     def refresh_output_combo(self):
         choices = [f"{c['id']} | {c.get('name', '')}" for c in self.data.get("characters", [])]
         self.output_character_combo["values"] = choices
@@ -1618,6 +1745,7 @@ class KnowledgeApp(tk.Tk):
         tree.tag_configure("category", foreground="#555555")
         tree.tag_configure("entry_item", foreground="#0B5394")
         tree.tag_configure("character_item", foreground="#7A3E9D")
+        tree.tag_configure("map_item", foreground="#38761D")
         tree.tag_configure("drop_target", background="#D9EAF7")
 
     def bind_tree_tools(self, tree, kind):
@@ -1633,6 +1761,8 @@ class KnowledgeApp(tk.Tk):
         menu = tk.Menu(self, tearoff=0)
         node_type = self.tree_node_type(tree, node)
         if node_type == "category":
+            if kind == "map":
+                return
             menu.add_command(label="重命名分类", command=lambda: self.rename_category(tree, node, kind))
             menu.add_command(label="添加子分类", command=lambda: self.add_child_category(tree, node, kind))
             menu.add_command(label="添加同级分类", command=lambda: self.add_sibling_category(tree, node, kind))
@@ -1647,7 +1777,8 @@ class KnowledgeApp(tk.Tk):
             menu.add_command(label="删除条目/角色", command=lambda: self.delete_item_by_id(node, kind))
         else:
             menu.add_command(label="添加顶级条目/角色", command=lambda: self.add_top_item(kind))
-            menu.add_command(label="添加顶级分类", command=lambda: self.add_top_category(kind))
+            if kind != "map":
+                menu.add_command(label="添加顶级分类", command=lambda: self.add_top_category(kind))
         menu.tk_popup(event.x_root, event.y_root)
 
     def tree_node_type(self, tree, node):
@@ -1699,11 +1830,17 @@ class KnowledgeApp(tk.Tk):
         return result["value"]
 
     def rows_for_kind(self, kind):
-        return self.data["entries"] if kind == "entry" else self.data["characters"]
+        if kind == "entry":
+            return self.data["entries"]
+        if kind == "map":
+            return self.data["maps"]
+        return self.data["characters"]
 
     def refresh_for_kind(self, kind):
         if kind == "entry":
             self.refresh_entries()
+        elif kind == "map":
+            self.refresh_maps()
         else:
             self.refresh_characters()
             self.refresh_output_combo()
@@ -1762,6 +1899,8 @@ class KnowledgeApp(tk.Tk):
         category = self.tree_category_path(tree, node)
         if kind == "entry":
             self.create_entry(category=category)
+        elif kind == "map":
+            self.create_map()
         else:
             self.create_character(category=category)
 
@@ -1771,8 +1910,10 @@ class KnowledgeApp(tk.Tk):
             return
         if kind == "entry":
             self.create_entry(category=parent.get("category", "未分类"), parent=parent_id)
+        elif kind == "map":
+            self.create_map(parent=parent_id)
         else:
-            self.create_character(category=parent.get("category", "未分类"), parent=parent_id)
+            self.status_var.set("角色不能作为父条目，请在分类下添加角色")
 
     def add_sibling_item(self, sibling_id, kind):
         sibling = self.lookup_id(sibling_id)
@@ -1780,12 +1921,16 @@ class KnowledgeApp(tk.Tk):
             return
         if kind == "entry":
             self.create_entry(category=sibling.get("category", "未分类"), parent=sibling.get("parent", ""))
+        elif kind == "map":
+            self.create_map(parent=sibling.get("parent", ""))
         else:
-            self.create_character(category=sibling.get("category", "未分类"), parent=sibling.get("parent", ""))
+            self.create_character(category=sibling.get("category", "未分类"))
 
     def add_top_item(self, kind):
         if kind == "entry":
             self.create_entry()
+        elif kind == "map":
+            self.create_map()
         else:
             self.create_character()
 
@@ -1800,10 +1945,13 @@ class KnowledgeApp(tk.Tk):
         if kind == "entry":
             self.data["entries"] = [x for x in self.data.get("entries", []) if x["id"] != item_id]
             self.selected_entry_id = None
+        elif kind == "map":
+            self.data["maps"] = [x for x in self.data.get("maps", []) if x["id"] != item_id]
+            self.selected_map_id = None
         else:
             self.data["characters"] = [x for x in self.data.get("characters", []) if x["id"] != item_id]
             self.selected_character_id = None
-        for row in self.data.get("entries", []) + self.data.get("characters", []):
+        for row in self.data.get("entries", []) + self.data.get("maps", []):
             if row.get("parent") == item_id:
                 row["parent"] = ""
         self.save_data()
@@ -1983,7 +2131,10 @@ class KnowledgeApp(tk.Tk):
         item["level"] = new_level
         self.save_data()
         self.refresh_for_kind(kind)
-        self.status_var.set(f"已移动到：{item.get('category', '')}" + (f" / parent={item.get('parent')}" if item.get("parent") else ""))
+        if kind == "map":
+            self.status_var.set(f"已移动地图到：{item.get('parent') or '顶级'}")
+        else:
+            self.status_var.set(f"已移动到：{item.get('category', '')}" + (f" / parent={item.get('parent')}" if item.get("parent") else ""))
 
     def item_move_change(self, tree, source, target, kind):
         item = self.lookup_id(source)
@@ -1991,6 +2142,8 @@ class KnowledgeApp(tk.Tk):
             return None
         old_level = item.get("level", 1)
         if self.tree_node_type(tree, target) == "category":
+            if kind == "map":
+                return None
             return self.tree_category_path(tree, target), "", old_level
         if kind == "character":
             self.status_var.set("角色不能拖到角色下作为子角色；请拖到分类目录中。")
@@ -1998,10 +2151,40 @@ class KnowledgeApp(tk.Tk):
         target_item = self.lookup_id(target)
         if not target_item:
             return None
-        new_category = target_item.get("category", item.get("category", "未分类"))
+        if kind == "entry" and self.parented_item_is_descendant_or_self(target, source, "entries"):
+            self.status_var.set("不能把知识条目挂载到自己或自己的子条目下")
+            return None
+        if kind == "map" and self.parented_item_is_descendant_or_self(target, source, "maps"):
+            self.status_var.set("不能把地图挂载到自己或自己的子地图下")
+            return None
+        new_category = "" if kind == "map" else target_item.get("category", item.get("category", "未分类"))
         new_parent = target
-        new_level = self.level_from_parent(target, fallback=item.get("level", 1)) if kind == "entry" else old_level
+        if kind == "map":
+            try:
+                new_level = self.map_level_from_parent(target, fallback=item.get("level", 1))
+            except ValueError:
+                return None
+        else:
+            new_level = self.level_from_parent(target, fallback=item.get("level", 1)) if kind == "entry" else old_level
         return new_category, new_parent, new_level
+
+    def parented_item_is_descendant_or_self(self, candidate_id, ancestor_id, data_key):
+        if candidate_id == ancestor_id:
+            return True
+        entries = {x["id"]: x for x in self.data.get(data_key, [])}
+        seen = set()
+        current = entries.get(candidate_id)
+        while current:
+            parent_id = current.get("parent", "")
+            if not parent_id:
+                return False
+            if parent_id == ancestor_id:
+                return True
+            if parent_id in seen:
+                return False
+            seen.add(parent_id)
+            current = entries.get(parent_id)
+        return False
 
     def move_nodes(self, tree, sources, target, kind):
         changes = []
@@ -2057,7 +2240,7 @@ class KnowledgeApp(tk.Tk):
     def all_ids(self):
         return [x["id"] for x in self.data.get("entries", [])] + [
             x["id"] for x in self.data.get("characters", [])
-        ] + [x["id"] for x in self.rules_data.get("rules", [])]
+        ] + [x["id"] for x in self.data.get("maps", [])] + [x["id"] for x in self.rules_data.get("rules", [])]
 
     def bind_category_autocomplete(self, widget):
         widget.bind("<Tab>", lambda event, w=widget: self.autocomplete_category(w))
@@ -2090,12 +2273,12 @@ class KnowledgeApp(tk.Tk):
                 prefix = prefix[:-1]
         return prefix
 
-    def bind_reference_entry(self, widget):
+    def bind_reference_entry(self, widget, candidates_func=None):
         widget.bind("<Motion>", lambda event, w=widget: self.preview_reference_from_entry(event, w))
         widget.bind("<Leave>", lambda _event: self.preview.hide())
         widget.bind("<Control-Button-1>", lambda event, w=widget: self.jump_reference_from_entry(event, w))
         widget.bind("<Double-Button-1>", lambda event, w=widget: self.jump_reference_from_entry(event, w))
-        widget.bind("<Tab>", lambda event, w=widget: self.autocomplete_reference_entry(w))
+        widget.bind("<Tab>", lambda event, w=widget, c=candidates_func: self.autocomplete_reference_entry(w, c))
 
     def bind_reference_text(self, widget):
         widget.bind("<Motion>", lambda event, w=widget: self.preview_reference_from_text(event, w))
@@ -2158,9 +2341,9 @@ class KnowledgeApp(tk.Tk):
         self.jump_to_id(token)
         return "break"
 
-    def autocomplete_reference_entry(self, widget):
+    def autocomplete_reference_entry(self, widget, candidates_func=None):
         token, start, end = self.token_at_offset(widget.get(), widget.index("insert"))
-        return self.replace_reference_token(widget, token, start, end, is_text=False)
+        return self.replace_reference_token(widget, token, start, end, is_text=False, candidates_func=candidates_func)
 
     def autocomplete_reference_text(self, widget):
         index = widget.index("insert")
@@ -2170,8 +2353,9 @@ class KnowledgeApp(tk.Tk):
         line_no = index.split(".")[0]
         return self.replace_reference_token(widget, token, f"{line_no}.{start}", f"{line_no}.{end}", is_text=True)
 
-    def replace_reference_token(self, widget, token, start, end, is_text):
-        candidates = [x for x in self.all_ids() if x.startswith(token)]
+    def replace_reference_token(self, widget, token, start, end, is_text, candidates_func=None):
+        ids = candidates_func() if candidates_func else self.all_ids()
+        candidates = [x for x in ids if x.startswith(token)]
         if not candidates:
             return "break"
         replacement = candidates[0] if len(candidates) == 1 else self.common_prefix(candidates)
@@ -2342,12 +2526,15 @@ class KnowledgeApp(tk.Tk):
         search_entry.focus_set()
 
     def lookup_id(self, item_id):
-        return self.get_entry(item_id) or self.get_character(item_id) or self.get_rule(item_id)
+        return self.get_entry(item_id) or self.get_character(item_id) or self.get_map(item_id) or self.get_rule(item_id)
 
     def preview_text(self, item_id, item):
         if item_id.startswith("knowledge."):
             content = item.get("content", "")
             return f"{item.get('title', item_id)}\n{item.get('category', '未分类')} / L{item.get('level', 1)}\n\n{content[:500]}"
+        if item_id.startswith("map."):
+            parent = item.get("parent") or "顶级地图"
+            return f"{item.get('name', item_id)}\n{parent} / M{item.get('level', 1)}\n\n{item.get('description', '')[:500]}"
         if item_id.startswith("rule."):
             rule_type = item.get("type", "")
             label = RULE_TYPES.get(rule_type, {}).get("label", rule_type)
@@ -2381,11 +2568,19 @@ class KnowledgeApp(tk.Tk):
             self.selected_character_id = item_id
             self.load_character_form(self.get_character(item_id))
             return
+        if self.get_map(item_id):
+            self.tabs.select(2)
+            self.refresh_maps()
+            self.map_tree.selection_set(item_id)
+            self.map_tree.see(item_id)
+            self.selected_map_id = item_id
+            self.load_map_form(self.get_map(item_id))
+            return
         rule = self.get_rule(item_id)
         if rule:
             rule_type = rule.get("type")
             if rule_type in self.rule_trees:
-                tab_index = 2 + list(RULE_TYPES.keys()).index(rule_type)
+                tab_index = 3 + list(RULE_TYPES.keys()).index(rule_type)
                 self.tabs.select(tab_index)
                 self.refresh_rule_tree(rule_type)
                 self.rule_trees[rule_type].selection_set(item_id)
@@ -2399,6 +2594,9 @@ class KnowledgeApp(tk.Tk):
     def get_character(self, character_id):
         return next((x for x in self.data.get("characters", []) if x["id"] == character_id), None)
 
+    def get_map(self, map_id):
+        return next((x for x in self.data.get("maps", []) if x["id"] == map_id), None)
+
     def level_from_parent(self, parent_id, fallback="1"):
         if parent_id:
             parent = self.lookup_id(parent_id)
@@ -2408,6 +2606,19 @@ class KnowledgeApp(tk.Tk):
             return int(fallback or "1")
         except ValueError:
             messagebox.showerror("错误", "层级必须是数字，或填写有效父条目 ID 自动推导")
+            raise
+
+    def map_level_from_parent(self, parent_id, fallback="1"):
+        if parent_id:
+            parent = self.get_map(parent_id)
+            if parent:
+                return self.effective_level(parent) + 1
+            messagebox.showerror("错误", "父地图 ID 必须为空或填写有效地图 ID")
+            raise ValueError
+        try:
+            return int(fallback or "1")
+        except ValueError:
+            messagebox.showerror("错误", "层级必须是数字，或填写有效父地图 ID 自动推导")
             raise
 
     def on_entry_select(self, _event=None):
@@ -2508,6 +2719,103 @@ class KnowledgeApp(tk.Tk):
         self.save_data()
         self.refresh_entries()
 
+    def on_map_select(self, _event=None):
+        selected = self.map_tree.selection()
+        if not selected:
+            return
+        item = self.get_map(selected[0])
+        if item:
+            self.selected_map_id = item["id"]
+            self.load_map_form(item)
+
+    def load_map_form(self, item):
+        self.map_vars["id"].set(item.get("id", ""))
+        self.map_vars["name"].set(item.get("name", ""))
+        self.map_vars["parent"].set(item.get("parent", ""))
+        self.map_vars["level"].set(str(item.get("level", 1)))
+        self.map_vars["relatedCharacters"].set(", ".join(item.get("relatedCharacters", [])))
+        self.map_description.delete("1.0", "end")
+        self.map_description.insert("1.0", item.get("description", ""))
+
+    def create_map(self, parent="", name="新地图"):
+        base = "map.new_map"
+        map_id = base
+        i = 1
+        while self.get_map(map_id):
+            i += 1
+            map_id = f"{base}_{i}"
+        item = {
+            "id": map_id,
+            "name": name,
+            "category": "",
+            "parent": parent,
+            "level": self.map_level_from_parent(parent, fallback="1") if parent else 1,
+            "description": "",
+            "relatedCharacters": [],
+        }
+        self.data.setdefault("maps", []).append(item)
+        self.selected_map_id = map_id
+        self.refresh_maps()
+        self.map_tree.selection_set(map_id)
+        self.load_map_form(item)
+        self.save_data()
+
+    def new_map(self):
+        self.create_map()
+
+    def sync_map_form(self, show_errors=True):
+        map_id = self.map_vars["id"].get().strip()
+        if not map_id:
+            if show_errors:
+                messagebox.showerror("错误", "ID 不能为空")
+            return None
+        existing = self.get_map(map_id)
+        if existing is None and self.selected_map_id and self.selected_map_id != map_id:
+            existing = self.get_map(self.selected_map_id)
+        if existing is None:
+            existing = {}
+            self.data.setdefault("maps", []).append(existing)
+        parent_id = self.map_vars["parent"].get().strip()
+        try:
+            level = self.map_level_from_parent(parent_id, fallback=self.map_vars["level"].get().strip() or "1")
+        except ValueError:
+            return None
+        existing.update(
+            {
+                "id": map_id,
+                "name": self.map_vars["name"].get().strip() or map_id,
+                "category": "",
+                "parent": parent_id,
+                "level": level,
+                "description": self.map_description.get("1.0", "end").strip(),
+                "relatedCharacters": self.split_list(self.map_vars["relatedCharacters"].get()),
+            }
+        )
+        self.selected_map_id = map_id
+        return map_id
+
+    def save_map_form(self):
+        map_id = self.sync_map_form()
+        if not map_id:
+            return
+        self.save_data()
+        self.refresh_maps()
+        self.show_save_success(map_id)
+
+    def delete_map(self):
+        if not self.selected_map_id:
+            return
+        if not messagebox.askyesno("确认删除", f"删除地图 {self.selected_map_id}？"):
+            return
+        self.push_undo_state()
+        self.data["maps"] = [x for x in self.data.get("maps", []) if x["id"] != self.selected_map_id]
+        for row in self.data.get("maps", []):
+            if row.get("parent") == self.selected_map_id:
+                row["parent"] = ""
+        self.selected_map_id = None
+        self.save_data()
+        self.refresh_maps()
+
     def on_character_select(self, _event=None):
         selected = self.character_tree.selection()
         if not selected:
@@ -2521,7 +2829,6 @@ class KnowledgeApp(tk.Tk):
         self.character_vars["id"].set(ch.get("id", ""))
         self.character_vars["name"].set(ch.get("name", ""))
         self.character_vars["category"].set(ch.get("category", ""))
-        self.character_vars["parent"].set(ch.get("parent", ""))
         self.character_vars["level"].set(str(ch.get("level", 1)))
         self.character_vars["age"].set(ch.get("age", ""))
         self.character_vars["gender"].set(ch.get("gender", ""))
@@ -2547,7 +2854,7 @@ class KnowledgeApp(tk.Tk):
         text.delete("1.0", "end")
         text.insert("1.0", value)
 
-    def create_character(self, category="未分类", parent="", name="新角色"):
+    def create_character(self, category="未分类", name="新角色"):
         base = "character.new_character"
         character_id = base
         i = 1
@@ -2558,7 +2865,6 @@ class KnowledgeApp(tk.Tk):
             "id": character_id,
             "name": name,
             "category": category or "未分类",
-            "parent": parent,
             "level": 1,
             "age": "",
             "gender": "",
@@ -2596,7 +2902,6 @@ class KnowledgeApp(tk.Tk):
         if existing is None:
             existing = {}
             self.data.setdefault("characters", []).append(existing)
-        parent_id = self.character_vars["parent"].get().strip()
         try:
             level = int(self.character_vars["level"].get().strip() or "1")
         except ValueError:
@@ -2615,12 +2920,12 @@ class KnowledgeApp(tk.Tk):
             return None
         for key in CORE_CHARACTER_KEYS:
             extra.pop(key, None)
+        existing.pop("parent", None)
         existing.update(
             {
                 "id": character_id,
                 "name": self.character_vars["name"].get().strip() or character_id,
                 "category": self.character_vars["category"].get().strip() or "未分类",
-                "parent": parent_id,
                 "level": level,
                 "age": self.character_vars["age"].get().strip(),
                 "gender": self.character_vars["gender"].get().strip(),
@@ -2816,6 +3121,8 @@ class KnowledgeApp(tk.Tk):
             return self.sync_entry_form() is not None
         if current_tab == 1 and self.selected_character_id:
             return self.sync_character_form() is not None
+        if current_tab == 2 and self.selected_map_id:
+            return self.sync_map_form() is not None
         return True
 
     def save_as(self):
@@ -2831,31 +3138,152 @@ class KnowledgeApp(tk.Tk):
         self.show_save_all_success(saved_files)
 
     def validate_refs(self):
-        entry_ids = {x["id"] for x in self.data.get("entries", [])}
-        character_ids = {x["id"] for x in self.data.get("characters", [])}
-        all_ids = entry_ids | character_ids
+        if not self.sync_current_form():
+            return
+        entry_by_id = {x["id"]: x for x in self.data.get("entries", [])}
+        character_by_id = {x["id"]: x for x in self.data.get("characters", [])}
+        map_by_id = {x["id"]: x for x in self.data.get("maps", [])}
+        entry_ids = set(entry_by_id)
+        character_ids = set(character_by_id)
+        map_ids = set(map_by_id)
+        all_ids = entry_ids | character_ids | map_ids
         problems = []
+        changes = []
+        changed_ids = set()
+
+        def mark_changed(item_id, message):
+            changed_ids.add(item_id)
+            changes.append(message)
+
+        def append_unique_list(item, key, value, message):
+            values = item.setdefault(key, [])
+            if not isinstance(values, list):
+                values = [str(values)] if values else []
+                item[key] = values
+            if value not in values:
+                values.append(value)
+                mark_changed(item["id"], message)
+
+        def normalize_entry_level(entry, visiting=None):
+            visiting = visiting or set()
+            entry_id = entry["id"]
+            parent_id = entry.get("parent", "")
+            if not parent_id:
+                expected_level = 1
+            elif parent_id not in entry_by_id:
+                problems.append(f"知识 {entry_id} 的 parent 缺失：{parent_id}")
+                expected_level = 1
+            elif entry_id in visiting:
+                old_parent = entry.get("parent", "")
+                old_category = entry.get("category", "")
+                entry["parent"] = ""
+                entry["category"] = "其他知识"
+                expected_level = 1
+                mark_changed(entry_id, f"知识 {entry_id} 清除循环 parent：{old_parent}，分类 {old_category} -> 其他知识")
+            else:
+                visiting.add(entry_id)
+                expected_level = normalize_entry_level(entry_by_id[parent_id], visiting) + 1
+                visiting.remove(entry_id)
+            old_level = self.parse_int(entry.get("level", 1), 1)
+            if old_level != expected_level:
+                entry["level"] = expected_level
+                mark_changed(entry_id, f"知识 {entry_id} 层级：L{old_level} -> L{expected_level}")
+            return expected_level
+
+        def normalize_map_level(item, visiting=None):
+            visiting = visiting or set()
+            item_id = item["id"]
+            if item.get("category"):
+                old_category = item.get("category", "")
+                item["category"] = ""
+                mark_changed(item_id, f"地图 {item_id} 清除分类路径：{old_category}")
+            parent_id = item.get("parent", "")
+            if not parent_id:
+                expected_level = 1
+            elif parent_id not in map_by_id:
+                problems.append(f"地图 {item_id} 的 parent 缺失：{parent_id}")
+                expected_level = 1
+            elif item_id in visiting:
+                old_parent = item.get("parent", "")
+                item["parent"] = ""
+                item["category"] = ""
+                expected_level = 1
+                mark_changed(item_id, f"地图 {item_id} 清除循环 parent：{old_parent}，挂载为顶级地图")
+            else:
+                visiting.add(item_id)
+                expected_level = normalize_map_level(map_by_id[parent_id], visiting) + 1
+                visiting.remove(item_id)
+            old_level = self.parse_int(item.get("level", 1), 1)
+            if old_level != expected_level:
+                item["level"] = expected_level
+                mark_changed(item_id, f"地图 {item_id} 层级：M{old_level} -> M{expected_level}")
+            return expected_level
+
         for entry in self.data.get("entries", []):
-            parent = entry.get("parent", "")
-            if parent and parent not in all_ids:
-                problems.append(f"条目 {entry['id']} 的 parent 缺失：{parent}")
+            normalize_entry_level(entry)
             for rid in entry.get("related", []):
                 if rid not in all_ids:
-                    problems.append(f"条目 {entry['id']} 的 related 缺失：{rid}")
+                    problems.append(f"知识 {entry['id']} 的 related 缺失：{rid}")
+        for item in self.data.get("maps", []):
+            normalize_map_level(item)
+            for rid in item.get("relatedCharacters", []):
+                if rid not in character_ids:
+                    problems.append(f"地图 {item['id']} 的 relatedCharacters 缺失：{rid}")
         for ch in self.data.get("characters", []):
             parent = ch.get("parent", "")
-            if parent and parent not in all_ids:
-                problems.append(f"角色 {ch['id']} 的 parent 缺失：{parent}")
+            if parent:
+                ch.pop("parent", None)
+                mark_changed(ch["id"], f"角色 {ch['id']} 清除父条目：{parent}")
             for kid in ch.get("knows", []):
-                if kid not in entry_ids:
+                if kid in entry_by_id:
+                    append_unique_list(
+                        entry_by_id[kid],
+                        "related",
+                        ch["id"],
+                        f"知识 {kid} related 补充角色：{ch['id']}（知道）",
+                    )
+                else:
                     problems.append(f"角色 {ch['id']} 的 knows 缺失：{kid}")
             for kid in ch.get("unknown", []):
-                if kid not in entry_ids:
+                if kid in entry_by_id:
+                    append_unique_list(
+                        entry_by_id[kid],
+                        "related",
+                        ch["id"],
+                        f"知识 {kid} related 补充角色：{ch['id']}（不知道）",
+                    )
+                else:
                     problems.append(f"角色 {ch['id']} 的 unknown 缺失：{kid}")
-        if not problems:
-            messagebox.showinfo("校验通过", "没有发现缺失引用。")
+
+        saved_files = self.save_data(only_changed=True)
+        self.refresh_all()
+        shown_changes = changes[:20]
+        omitted_changes = max(0, len(changes) - len(shown_changes))
+        shown_problems = problems[:20]
+        omitted_problems = max(0, len(problems) - len(shown_problems))
+        report = []
+        if shown_changes:
+            report.append("已自动修正：")
+            report.extend(f"- {x}" for x in shown_changes)
+            if omitted_changes:
+                report.append(f"... 省略 {omitted_changes} 条修正")
         else:
-            messagebox.showwarning("发现问题", "\n".join(problems[:30]))
+            report.append("没有需要自动修正的内容。")
+        if shown_problems:
+            report.append("")
+            report.append("仍需手动处理：")
+            report.extend(f"- {x}" for x in shown_problems)
+            if omitted_problems:
+                report.append(f"... 省略 {omitted_problems} 条问题")
+        report.append("")
+        report.append(f"修改条目数：{len(changed_ids)}")
+        report.append(f"修改文件数：{len(saved_files)}")
+        title = "整体校验完成" if not problems else "整体校验完成：仍有问题"
+        message = "\n".join(report)
+        if problems:
+            messagebox.showwarning(title, message)
+        else:
+            messagebox.showinfo(title, message)
 
 
 if __name__ == "__main__":
