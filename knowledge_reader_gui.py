@@ -13,12 +13,71 @@ RULES_DIR = Path("rules")
 LEGACY_DATA_FILE = Path("knowledge_base.json")
 ENTRY_DIR_NAME = "entries"
 CHARACTER_DIR_NAME = "characters"
-RULE_DIR_NAMES = {
-    "races": "种族",
-    "classes": "职业",
-    "feats": "专长",
-    "spells": "魔法",
-    "items": "物品",
+RULE_TYPES = {
+    "races": {
+        "label": "种族",
+        "fields": [
+            ("name", "名称", "entry"),
+            ("category", "分类", "entry"),
+            ("source", "来源", "entry"),
+            ("abilityAdjustments", "属性调整", "entry"),
+            ("size", "体型", "entry"),
+            ("speed", "速度", "entry"),
+            ("languages", "语言", "entry"),
+            ("description", "描述", "text"),
+        ],
+    },
+    "classes": {
+        "label": "职业",
+        "fields": [
+            ("name", "名称", "entry"),
+            ("category", "分类", "entry"),
+            ("source", "来源", "entry"),
+            ("hitDie", "生命骰", "entry"),
+            ("bab", "BAB", "entry"),
+            ("saves", "豁免", "entry"),
+            ("skillPoints", "技能点", "entry"),
+            ("description", "描述", "text"),
+        ],
+    },
+    "feats": {
+        "label": "专长",
+        "fields": [
+            ("name", "名称", "entry"),
+            ("category", "分类", "entry"),
+            ("source", "来源", "entry"),
+            ("prerequisites", "前置条件", "entry"),
+            ("benefit", "效果", "text"),
+            ("description", "描述", "text"),
+        ],
+    },
+    "spells": {
+        "label": "魔法",
+        "fields": [
+            ("name", "名称", "entry"),
+            ("category", "分类", "entry"),
+            ("source", "来源", "entry"),
+            ("spellLevel", "等级", "entry"),
+            ("school", "学派", "entry"),
+            ("castingTime", "施法时间", "entry"),
+            ("range", "距离", "entry"),
+            ("duration", "持续时间", "entry"),
+            ("savingThrow", "豁免", "entry"),
+            ("description", "描述", "text"),
+        ],
+    },
+    "items": {
+        "label": "物品",
+        "fields": [
+            ("name", "名称", "entry"),
+            ("category", "分类", "entry"),
+            ("source", "来源", "entry"),
+            ("price", "价格", "entry"),
+            ("weight", "重量", "entry"),
+            ("slot", "装备部位", "entry"),
+            ("description", "描述", "text"),
+        ],
+    },
 }
 CORE_CHARACTER_KEYS = {
     "id",
@@ -122,20 +181,24 @@ def default_rules():
                 "type": "races",
                 "name": "示例种族",
                 "category": "3R/种族",
-                "summary": "用于说明外部规则引用的示例种族。",
                 "source": "3R 玩家手册",
-                "tags": ["示例"],
-                "content": "这里填写种族特性、属性调整、体型、速度、语言等参考内容。",
+                "abilityAdjustments": "例：力量 +2，智力 -2",
+                "size": "中型",
+                "speed": "30尺",
+                "languages": "通用语",
+                "description": "这里填写种族特性、属性调整、体型、速度、语言等参考内容。",
             },
             {
                 "id": "rule.class.example",
                 "type": "classes",
                 "name": "示例职业",
                 "category": "3R/职业",
-                "summary": "用于说明外部规则引用的示例职业。",
                 "source": "3R 玩家手册",
-                "tags": ["示例"],
-                "content": "这里填写生命骰、BAB、豁免、职业技能、职业能力等参考内容。",
+                "hitDie": "d8",
+                "bab": "中",
+                "saves": "强韧高，反射低，意志低",
+                "skillPoints": "2 + 智力调整值",
+                "description": "这里填写生命骰、BAB、豁免、职业技能、职业能力等参考内容。",
             },
         ],
     }
@@ -234,7 +297,7 @@ class KnowledgeApp(tk.Tk):
     def load_rules(self, path):
         path.mkdir(parents=True, exist_ok=True)
         rules = []
-        for folder in RULE_DIR_NAMES:
+        for folder in RULE_TYPES:
             for item_path in sorted((path / folder).glob("*.json")):
                 rules.append(self.load_json_file(item_path))
         if not rules:
@@ -247,7 +310,7 @@ class KnowledgeApp(tk.Tk):
         path = path or self.rules_path
         data = data or self.rules_data
         saved = []
-        for folder in RULE_DIR_NAMES:
+        for folder in RULE_TYPES:
             folder_path = path / folder
             folder_path.mkdir(parents=True, exist_ok=True)
             items = [x for x in data.get("rules", []) if x.get("type") == folder]
@@ -381,7 +444,6 @@ class KnowledgeApp(tk.Tk):
     def create_widgets(self):
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
-        self.create_menu()
 
         toolbar = ttk.Frame(self, padding=(8, 6))
         toolbar.grid(row=0, column=0, sticky="ew")
@@ -399,100 +461,9 @@ class KnowledgeApp(tk.Tk):
         self.tabs.grid(row=1, column=0, sticky="nsew")
         self.create_entry_tab()
         self.create_character_tab()
+        self.create_rule_tabs()
         self.create_output_tab()
         ttk.Label(self, textvariable=self.status_var, anchor="w", padding=(8, 4)).grid(row=2, column=0, sticky="ew")
-
-    def create_menu(self):
-        menu_bar = tk.Menu(self)
-        reference_menu = tk.Menu(menu_bar, tearoff=0)
-        reference_menu.add_command(label="打开外部引用库", command=self.open_rules_window)
-        reference_menu.add_separator()
-        for rule_type, label in RULE_DIR_NAMES.items():
-            reference_menu.add_command(label=label, command=lambda t=rule_type: self.open_rules_window(t))
-        menu_bar.add_cascade(label="外部引用", menu=reference_menu)
-        self.config(menu=menu_bar)
-
-    def open_rules_window(self, initial_type=None):
-        window = tk.Toplevel(self)
-        window.title("外部引用库")
-        window.geometry("900x620")
-        window.minsize(720, 480)
-        window.columnconfigure(0, weight=1)
-        window.columnconfigure(1, weight=2)
-        window.rowconfigure(1, weight=1)
-
-        top = ttk.Frame(window, padding=(8, 6))
-        top.grid(row=0, column=0, columnspan=2, sticky="ew")
-        ttk.Label(top, text="分类").pack(side="left")
-        type_var = tk.StringVar(value=initial_type or "all")
-        type_combo = ttk.Combobox(
-            top,
-            textvariable=type_var,
-            state="readonly",
-            values=["all"] + list(RULE_DIR_NAMES.keys()),
-            width=18,
-        )
-        type_combo.pack(side="left", padx=6)
-        ttk.Button(top, text="刷新", command=lambda: refresh()).pack(side="left", padx=4)
-        ttk.Button(top, text="打开 rules 文件夹", command=lambda: self.open_path(self.rules_path)).pack(side="left", padx=4)
-
-        tree = ttk.Treeview(window, show="tree")
-        tree.grid(row=1, column=0, sticky="nsew", padx=(8, 4), pady=(0, 8))
-        detail = tk.Text(window, wrap="word")
-        detail.grid(row=1, column=1, sticky="nsew", padx=(4, 8), pady=(0, 8))
-
-        def refresh():
-            tree.delete(*tree.get_children())
-            selected_type = type_var.get()
-            for rule in self.rules_data.get("rules", []):
-                rule_type = rule.get("type", "")
-                if selected_type != "all" and rule_type != selected_type:
-                    continue
-                group = RULE_DIR_NAMES.get(rule_type, rule_type or "其他")
-                if not tree.exists(group):
-                    tree.insert("", "end", iid=group, text=group, open=True, values=("category", group))
-                label = rule.get("name", rule.get("id", "未命名"))
-                tree.insert(group, "end", iid=rule["id"], text=label, values=("rule", rule["id"]))
-
-        def show_detail(_event=None):
-            selected = tree.selection()
-            detail.delete("1.0", "end")
-            if not selected:
-                return
-            rule = self.get_rule(selected[0])
-            if not rule:
-                return
-            parts = [
-                f"# {rule.get('name', rule.get('id'))}",
-                "",
-                f"- ID: {rule.get('id', '')}",
-                f"- 类型: {RULE_DIR_NAMES.get(rule.get('type', ''), rule.get('type', ''))}",
-                f"- 分类: {rule.get('category', '')}",
-                f"- 来源: {rule.get('source', '')}",
-                f"- 标签: {', '.join(rule.get('tags', []))}",
-                "",
-                "## 摘要",
-                rule.get("summary", ""),
-                "",
-                "## 内容",
-                rule.get("content", ""),
-            ]
-            detail.insert("1.0", "\n".join(parts))
-
-        type_combo.bind("<<ComboboxSelected>>", lambda _event: refresh())
-        tree.bind("<<TreeviewSelect>>", show_detail)
-        refresh()
-
-    def get_rule(self, rule_id):
-        return next((x for x in self.rules_data.get("rules", []) if x.get("id") == rule_id), None)
-
-    def open_path(self, path):
-        path = Path(path)
-        path.mkdir(parents=True, exist_ok=True)
-        try:
-            os.startfile(path)
-        except OSError as exc:
-            messagebox.showerror("错误", f"无法打开路径：\n{exc}")
 
     def create_entry_tab(self):
         tab = ttk.Frame(self.tabs, padding=8)
@@ -698,6 +669,155 @@ class KnowledgeApp(tk.Tk):
                 self.bind_reference_text(text)
 
         ttk.Button(form, text="保存角色", command=self.save_character_form).grid(row=len(labels) + len(text_specs), column=1, sticky="e", pady=(8, 12))
+
+    def create_rule_tabs(self):
+        self.rule_trees = {}
+        self.rule_forms = {}
+        self.selected_rule_ids = {}
+        for rule_type, spec in RULE_TYPES.items():
+            self.create_rule_tab(rule_type, spec)
+
+    def create_rule_tab(self, rule_type, spec):
+        tab = ttk.Frame(self.tabs, padding=8)
+        self.tabs.add(tab, text=spec["label"])
+        tab.columnconfigure(0, weight=1)
+        tab.columnconfigure(1, weight=2)
+        tab.rowconfigure(1, weight=1)
+
+        top = ttk.Frame(tab)
+        top.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+        ttk.Button(top, text="新增", command=lambda: self.create_rule(rule_type)).pack(side="left", padx=2)
+        ttk.Button(top, text="保存", command=lambda: self.save_rule_form(rule_type)).pack(side="left", padx=2)
+        ttk.Button(top, text="删除", command=lambda: self.delete_rule(rule_type)).pack(side="left", padx=2)
+        ttk.Button(top, text="打开 rules 文件夹", command=lambda: self.open_rules_folder(rule_type)).pack(side="left", padx=2)
+
+        tree = ttk.Treeview(tab, show="tree")
+        tree.grid(row=1, column=0, sticky="nsew", padx=(0, 8))
+        tree.bind("<<TreeviewSelect>>", lambda _event, t=rule_type: self.on_rule_select(t))
+        self.rule_trees[rule_type] = tree
+
+        form = ttk.Frame(tab)
+        form.grid(row=1, column=1, sticky="nsew")
+        form.columnconfigure(1, weight=1)
+        widgets = {}
+        ttk.Label(form, text="ID").grid(row=0, column=0, sticky="w", pady=2)
+        id_var = tk.StringVar()
+        id_entry = ttk.Entry(form, textvariable=id_var)
+        id_entry.grid(row=0, column=1, sticky="ew", pady=2)
+        widgets["id"] = ("entry", id_var)
+        for row, (key, label, kind) in enumerate(spec["fields"], start=1):
+            ttk.Label(form, text=label).grid(row=row, column=0, sticky="nw", pady=2)
+            if kind == "text":
+                text = tk.Text(form, wrap="word", height=6)
+                text.grid(row=row, column=1, sticky="ew", pady=2)
+                widgets[key] = ("text", text)
+            else:
+                var = tk.StringVar()
+                entry = ttk.Entry(form, textvariable=var)
+                entry.grid(row=row, column=1, sticky="ew", pady=2)
+                widgets[key] = ("entry", var)
+        self.rule_forms[rule_type] = widgets
+        self.refresh_rule_tree(rule_type)
+
+    def rules_for_type(self, rule_type):
+        return [rule for rule in self.rules_data.get("rules", []) if rule.get("type") == rule_type]
+
+    def refresh_rule_tree(self, rule_type):
+        tree = self.rule_trees[rule_type]
+        tree.delete(*tree.get_children())
+        for rule in sorted(self.rules_for_type(rule_type), key=lambda x: (x.get("category", ""), x.get("name", ""))):
+            category = rule.get("category", "未分类")
+            category_iid = f"category::{category}"
+            if not tree.exists(category_iid):
+                tree.insert("", "end", iid=category_iid, text=f"▸ {category}", open=True)
+            tree.insert(category_iid, "end", iid=rule["id"], text=rule.get("name", rule["id"]))
+
+    def on_rule_select(self, rule_type):
+        selected = self.rule_trees[rule_type].selection()
+        if not selected:
+            return
+        rule = self.get_rule(selected[0])
+        if rule:
+            self.selected_rule_ids[rule_type] = rule["id"]
+            self.load_rule_form(rule_type, rule)
+
+    def get_rule(self, rule_id):
+        return next((x for x in self.rules_data.get("rules", []) if x.get("id") == rule_id), None)
+
+    def load_rule_form(self, rule_type, rule):
+        for key, (kind, widget) in self.rule_forms[rule_type].items():
+            value = rule.get(key, "")
+            if kind == "text":
+                widget.delete("1.0", "end")
+                widget.insert("1.0", value)
+            else:
+                widget.set(str(value))
+
+    def read_rule_form(self, rule_type):
+        data = {"type": rule_type}
+        for key, (kind, widget) in self.rule_forms[rule_type].items():
+            if kind == "text":
+                data[key] = widget.get("1.0", "end").strip()
+            else:
+                data[key] = widget.get().strip()
+        data["id"] = data.get("id") or f"rule.{rule_type}.{slugify(data.get('name', 'new'))}"
+        data["name"] = data.get("name") or data["id"]
+        data["category"] = data.get("category") or f"3R/{RULE_TYPES[rule_type]['label']}"
+        return data
+
+    def create_rule(self, rule_type):
+        base = f"rule.{rule_type}.new"
+        rule_id = base
+        i = 1
+        while self.get_rule(rule_id):
+            i += 1
+            rule_id = f"{base}_{i}"
+        rule = {"id": rule_id, "type": rule_type, "name": "新条目", "category": f"3R/{RULE_TYPES[rule_type]['label']}", "source": ""}
+        for key, _label, _kind in RULE_TYPES[rule_type]["fields"]:
+            rule.setdefault(key, "")
+        self.rules_data.setdefault("rules", []).append(rule)
+        self.selected_rule_ids[rule_type] = rule_id
+        self.refresh_rule_tree(rule_type)
+        self.rule_trees[rule_type].selection_set(rule_id)
+        self.load_rule_form(rule_type, rule)
+        self.save_rules()
+
+    def save_rule_form(self, rule_type):
+        selected_id = self.selected_rule_ids.get(rule_type)
+        rule = self.get_rule(selected_id) if selected_id else None
+        data = self.read_rule_form(rule_type)
+        if rule is None:
+            rule = {}
+            self.rules_data.setdefault("rules", []).append(rule)
+        rule.clear()
+        rule.update(data)
+        self.selected_rule_ids[rule_type] = rule["id"]
+        self.save_rules()
+        self.refresh_rule_tree(rule_type)
+        self.rule_trees[rule_type].selection_set(rule["id"])
+        messagebox.showinfo("保存成功", f"{self.safe_filename(rule['id'])}.json 文件已更新！")
+
+    def delete_rule(self, rule_type):
+        rule_id = self.selected_rule_ids.get(rule_type)
+        if not rule_id:
+            return
+        rule = self.get_rule(rule_id)
+        if not rule:
+            return
+        if not messagebox.askyesno("确认删除", f"删除 {rule.get('name', rule_id)}？"):
+            return
+        self.rules_data["rules"] = [x for x in self.rules_data.get("rules", []) if x.get("id") != rule_id]
+        self.selected_rule_ids[rule_type] = None
+        self.save_rules()
+        self.refresh_rule_tree(rule_type)
+
+    def open_rules_folder(self, rule_type):
+        path = self.rules_path / rule_type
+        path.mkdir(parents=True, exist_ok=True)
+        try:
+            os.startfile(path)
+        except OSError as exc:
+            messagebox.showerror("错误", f"无法打开路径：\n{exc}")
 
     def create_output_tab(self):
         tab = ttk.Frame(self.tabs, padding=8)

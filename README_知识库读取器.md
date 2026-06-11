@@ -129,7 +129,9 @@ dist/Mellyris-Character-Knowledge-Editor.exe
 
 ## External Rules Reference
 
-The top menu `外部引用` opens a separate rules reference library. It is intended for D&D 3R-style reference data such as races, classes, feats, spells, and items.
+The main tab bar includes separate reference tabs for races, classes, feats, spells, and items. These tabs are intended for D&D 3R-style external reference data and sit alongside the knowledge and character tabs.
+
+Each rule type has a fixed JSON shape. Examples include item `price + description`, class `name + hitDie + description`, and spell `spellLevel + description`.
 
 The rules reference library uses its own folder and does not mix with character knowledge:
 
@@ -142,4 +144,4 @@ rules/
   items/
 ```
 
-At this stage the menu and browser are provided first. Large-scale rule table import can be added later.
+At this stage the tab layout and fixed-field editors are provided first. Large-scale rule table import can be added later.
