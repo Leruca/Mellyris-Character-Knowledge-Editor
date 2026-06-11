@@ -571,8 +571,11 @@ class KnowledgeApp(tk.Tk):
         ttk.Button(buttons, text="新增角色", command=self.new_character).pack(side="left", padx=2)
         ttk.Button(buttons, text="删除角色", command=self.delete_character).pack(side="left", padx=2)
 
-        form_outer = ttk.Frame(tab)
-        form_outer.grid(row=1, column=1, sticky="nsew")
+        form_area = ttk.PanedWindow(tab, orient="horizontal")
+        form_area.grid(row=1, column=1, sticky="nsew")
+
+        form_outer = ttk.Frame(form_area)
+        form_area.add(form_outer, weight=3)
         form_outer.columnconfigure(0, weight=1)
         form_outer.rowconfigure(0, weight=1)
 
@@ -669,6 +672,95 @@ class KnowledgeApp(tk.Tk):
                 self.bind_reference_text(text)
 
         ttk.Button(form, text="保存角色", command=self.save_character_form).grid(row=len(labels) + len(text_specs), column=1, sticky="e", pady=(8, 12))
+        self.create_character_dnd_panel(form_area)
+
+    def create_character_dnd_panel(self, parent):
+        panel = ttk.LabelFrame(parent, text="DND 设定引用")
+        parent.add(panel, weight=2)
+        panel.columnconfigure(0, weight=1)
+        panel.rowconfigure(10, weight=1)
+        self.character_dnd_texts = {}
+
+        ttk.Label(panel, text="种族引用 ID").grid(row=0, column=0, sticky="w", pady=(4, 1))
+        self.character_dnd_race_var = tk.StringVar()
+        race_entry = ttk.Entry(panel, textvariable=self.character_dnd_race_var)
+        race_entry.grid(row=1, column=0, sticky="ew", pady=(0, 4))
+        self.bind_reference_entry(race_entry)
+
+        ttk.Label(panel, text="职业引用 ID（每行一个）").grid(row=2, column=0, sticky="w", pady=(4, 1))
+        self.character_dnd_texts["classes"] = self.create_small_text(panel, 3, 3)
+        ttk.Label(panel, text="专长引用 ID（每行一个）").grid(row=4, column=0, sticky="w", pady=(4, 1))
+        self.character_dnd_texts["feats"] = self.create_small_text(panel, 5, 4)
+        ttk.Label(panel, text="魔法引用 ID（每行一个）").grid(row=6, column=0, sticky="w", pady=(4, 1))
+        self.character_dnd_texts["spells"] = self.create_small_text(panel, 7, 4)
+        ttk.Label(panel, text="物品引用 ID（每行一个）").grid(row=8, column=0, sticky="w", pady=(4, 1))
+        self.character_dnd_texts["items"] = self.create_small_text(panel, 9, 4)
+
+        self.character_dnd_preview = tk.Text(panel, wrap="word", height=8)
+        self.character_dnd_preview.grid(row=10, column=0, sticky="nsew", pady=(8, 4))
+        buttons = ttk.Frame(panel)
+        buttons.grid(row=11, column=0, sticky="ew")
+        ttk.Button(buttons, text="刷新引用预览", command=self.refresh_character_dnd_preview).pack(side="left", padx=2)
+
+    def create_small_text(self, parent, row, height):
+        frame = ttk.Frame(parent)
+        frame.grid(row=row, column=0, sticky="ew")
+        frame.columnconfigure(0, weight=1)
+        text = tk.Text(frame, wrap="word", height=height)
+        text.grid(row=0, column=0, sticky="ew")
+        scroll = ttk.Scrollbar(frame, orient="vertical", command=text.yview)
+        scroll.grid(row=0, column=1, sticky="ns")
+        text.configure(yscrollcommand=scroll.set)
+        self.bind_reference_text(text)
+        return text
+
+    def load_character_dnd_panel(self, ch):
+        if not hasattr(self, "character_dnd_texts"):
+            return
+        data = ch.get("dnd3r", self.empty_3r_data())
+        self.character_dnd_race_var.set(data.get("race", ""))
+        for key, text in self.character_dnd_texts.items():
+            text.delete("1.0", "end")
+            value = data.get(key, [])
+            if isinstance(value, str):
+                lines = [value]
+            else:
+                lines = [str(x) for x in value]
+            text.insert("1.0", "\n".join(lines))
+        self.refresh_character_dnd_preview()
+
+    def read_character_dnd_panel(self):
+        if not hasattr(self, "character_dnd_texts"):
+            return self.empty_3r_data()
+        data = {"race": self.character_dnd_race_var.get().strip()}
+        for key, text in self.character_dnd_texts.items():
+            data[key] = [x.strip() for x in text.get("1.0", "end").splitlines() if x.strip()]
+        return data
+
+    def refresh_character_dnd_preview(self):
+        if not hasattr(self, "character_dnd_preview"):
+            return
+        data = self.read_character_dnd_panel()
+        lines = ["# DND 引用预览", ""]
+        sections = [("race", "种族"), ("classes", "职业"), ("feats", "专长"), ("spells", "魔法"), ("items", "物品")]
+        for key, label in sections:
+            values = data.get(key, [])
+            if isinstance(values, str):
+                values = [values] if values else []
+            if not values:
+                continue
+            lines.append(f"## {label}")
+            for value in values:
+                rule = self.get_rule(value)
+                if rule:
+                    lines.append(f"- {rule.get('name', value)} ({value})")
+                else:
+                    lines.append(f"- 缺失引用：{value}")
+            lines.append("")
+        if len(lines) == 2:
+            lines.append("尚未填写 DND 引用。")
+        self.character_dnd_preview.delete("1.0", "end")
+        self.character_dnd_preview.insert("1.0", "\n".join(lines))
 
     def create_rule_tabs(self):
         self.rule_trees = {}
@@ -900,13 +992,15 @@ class KnowledgeApp(tk.Tk):
         }
 
     def empty_3r_data(self):
-        return {"classes": [], "feats": [], "spells": [], "items": []}
+        return {"race": "", "classes": [], "feats": [], "spells": [], "items": []}
 
     def save_3r_panel(self):
         ch = self.get_character(self.current_output_character_id())
         if not ch:
             return
-        ch["dnd3r"] = self.read_3r_panel()
+        data = ch.get("dnd3r", self.empty_3r_data())
+        data.update(self.read_3r_panel())
+        ch["dnd3r"] = data
         self.save_data()
         self.refresh_3r_task_card()
         self.show_save_success(ch["id"])
@@ -1491,7 +1585,7 @@ class KnowledgeApp(tk.Tk):
     def all_ids(self):
         return [x["id"] for x in self.data.get("entries", [])] + [
             x["id"] for x in self.data.get("characters", [])
-        ]
+        ] + [x["id"] for x in self.rules_data.get("rules", [])]
 
     def bind_category_autocomplete(self, widget):
         widget.bind("<Tab>", lambda event, w=widget: self.autocomplete_category(w))
@@ -1623,12 +1717,16 @@ class KnowledgeApp(tk.Tk):
         return "break"
 
     def lookup_id(self, item_id):
-        return self.get_entry(item_id) or self.get_character(item_id)
+        return self.get_entry(item_id) or self.get_character(item_id) or self.get_rule(item_id)
 
     def preview_text(self, item_id, item):
         if item_id.startswith("knowledge."):
             content = item.get("content", "")
             return f"{item.get('title', item_id)}\n{item.get('category', '未分类')} / L{item.get('level', 1)}\n\n{content[:500]}"
+        if item_id.startswith("rule."):
+            rule_type = item.get("type", "")
+            label = RULE_TYPES.get(rule_type, {}).get("label", rule_type)
+            return f"{item.get('name', item_id)}\n{label} / {item.get('category', '')}\n\n{item.get('description', item.get('benefit', ''))[:500]}"
         preview_parts = [
             item.get("age", ""),
             item.get("gender", ""),
@@ -1657,6 +1755,18 @@ class KnowledgeApp(tk.Tk):
             self.character_tree.see(item_id)
             self.selected_character_id = item_id
             self.load_character_form(self.get_character(item_id))
+            return
+        rule = self.get_rule(item_id)
+        if rule:
+            rule_type = rule.get("type")
+            if rule_type in self.rule_trees:
+                tab_index = 2 + list(RULE_TYPES.keys()).index(rule_type)
+                self.tabs.select(tab_index)
+                self.refresh_rule_tree(rule_type)
+                self.rule_trees[rule_type].selection_set(item_id)
+                self.rule_trees[rule_type].see(item_id)
+                self.selected_rule_ids[rule_type] = item_id
+                self.load_rule_form(rule_type, rule)
 
     def get_entry(self, entry_id):
         return next((x for x in self.data.get("entries", []) if x["id"] == entry_id), None)
@@ -1803,6 +1913,7 @@ class KnowledgeApp(tk.Tk):
         self.set_text("character_knows", "\n".join(ch.get("knows", [])))
         self.set_text("character_unknown", "\n".join(ch.get("unknown", [])))
         self.set_text("character_misunderstandings", "\n".join(ch.get("misunderstandings", [])))
+        self.load_character_dnd_panel(ch)
         extra = {k: v for k, v in ch.items() if k not in CORE_CHARACTER_KEYS}
         self.set_text("character_extra_json", json.dumps(extra, ensure_ascii=False, indent=2) if extra else "{}")
 
@@ -1897,7 +2008,7 @@ class KnowledgeApp(tk.Tk):
                 "knows": self.lines("character_knows"),
                 "unknown": self.lines("character_unknown"),
                 "misunderstandings": self.lines("character_misunderstandings"),
-                "dnd3r": existing.get("dnd3r", self.empty_3r_data()),
+                "dnd3r": self.read_character_dnd_panel(),
             }
         )
         existing.update(extra)
@@ -2006,6 +2117,7 @@ class KnowledgeApp(tk.Tk):
 
     def format_3r_context(self, data):
         labels = [
+            ("race", "种族"),
             ("classes", "职业"),
             ("feats", "专长"),
             ("spells", "魔法"),

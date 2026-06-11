@@ -133,6 +133,8 @@ The main tab bar includes separate reference tabs for races, classes, feats, spe
 
 Each rule type has a fixed JSON shape. Examples include item `price + description`, class `name + hitDie + description`, and spell `spellLevel + description`.
 
+The character editor has a separate DND reference column for linking a character to race, class, feat, spell, and item rule IDs.
+
 The rules reference library uses its own folder and does not mix with character knowledge:
 
 ```text
