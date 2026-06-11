@@ -250,6 +250,7 @@ class KnowledgeApp(tk.Tk):
         self.rules_data = self.load_rules(self.rules_path)
         self.selected_entry_id = None
         self.selected_character_id = None
+        self.character_dnd_pane = None
         self.drag_info = None
         self.drag_target = None
         self.undo_stack = []
@@ -307,7 +308,7 @@ class KnowledgeApp(tk.Tk):
             return data
         return {"schema": 1, "rules": rules}
 
-    def save_rules(self, path=None, data=None):
+    def save_rules(self, path=None, data=None, only_changed=False):
         path = path or self.rules_path
         data = data or self.rules_data
         saved = []
@@ -315,7 +316,7 @@ class KnowledgeApp(tk.Tk):
             folder_path = path / folder
             folder_path.mkdir(parents=True, exist_ok=True)
             items = [x for x in data.get("rules", []) if x.get("type") == folder]
-            saved.extend(self.save_items(folder_path, items))
+            saved.extend(self.save_items(folder_path, items, only_changed=only_changed))
         return saved
 
     def save_data(self, path=None, data=None, only_changed=False):
@@ -338,6 +339,12 @@ class KnowledgeApp(tk.Tk):
         saved = []
         saved.extend(self.save_items(entries_dir, data.get("entries", []), only_changed=only_changed))
         saved.extend(self.save_items(characters_dir, data.get("characters", []), only_changed=only_changed))
+        return saved
+
+    def save_workspace(self, data_path=None, rules_path=None, only_changed=False):
+        saved = []
+        saved.extend(self.save_data(data_path or self.data_path, self.data, only_changed=only_changed))
+        saved.extend(self.save_rules(rules_path or self.rules_path, self.rules_data, only_changed=only_changed))
         return saved
 
     def save_items(self, folder, items, only_changed=False):
@@ -580,6 +587,9 @@ class KnowledgeApp(tk.Tk):
         form_outer.columnconfigure(0, weight=1)
         form_outer.rowconfigure(0, weight=1)
 
+        self.character_dnd_show_button = ttk.Button(form_outer, text="显示 DND 面板", command=self.toggle_character_dnd_panel)
+        self.character_dnd_show_button.place_forget()
+
         canvas = tk.Canvas(form_outer, highlightthickness=0)
         canvas.grid(row=0, column=0, sticky="nsew")
         form_scroll = ttk.Scrollbar(form_outer, orient="vertical", command=canvas.yview)
@@ -641,6 +651,12 @@ class KnowledgeApp(tk.Tk):
         self.bind_category_autocomplete(self.character_widgets["category"])
         self.bind_reference_entry(self.character_widgets["parent"])
 
+        current_row = len(labels)
+        species_separator = ttk.Separator(form, orient="horizontal")
+        species_separator.grid(row=current_row, column=0, columnspan=2, sticky="ew", pady=(8, 6))
+        species_separator.bind("<MouseWheel>", scroll_outer)
+        current_row += 1
+
         text_specs = [
             ("外貌：身体补充", "character_body"),
             ("外貌：服装", "character_clothing"),
@@ -653,12 +669,26 @@ class KnowledgeApp(tk.Tk):
             ("扩展 JSON（自由字段）", "character_extra_json"),
         ]
         self.character_texts = {}
-        for offset, (label, name) in enumerate(text_specs, start=len(labels)):
+        for label, name in text_specs:
+            if name == "character_knows":
+                knowledge_separator = ttk.Separator(form, orient="horizontal")
+                knowledge_separator.grid(row=current_row, column=0, columnspan=2, sticky="ew", pady=(8, 6))
+                knowledge_separator.bind("<MouseWheel>", scroll_outer)
+                current_row += 1
+                select_frame = ttk.Frame(form)
+                select_frame.grid(row=current_row, column=1, sticky="ew", pady=(0, 4))
+                select_frame.bind("<MouseWheel>", scroll_outer)
+                ttk.Button(
+                    select_frame,
+                    text="选择角色知识",
+                    command=self.open_knowledge_selector,
+                ).pack(side="left")
+                current_row += 1
             label_widget = ttk.Label(form, text=label)
-            label_widget.grid(row=offset, column=0, sticky="nw", pady=2)
+            label_widget.grid(row=current_row, column=0, sticky="nw", pady=2)
             label_widget.bind("<MouseWheel>", scroll_outer)
             text_frame = ttk.Frame(form)
-            text_frame.grid(row=offset, column=1, sticky="ew", pady=2)
+            text_frame.grid(row=current_row, column=1, sticky="ew", pady=2)
             text_frame.bind("<MouseWheel>", scroll_outer)
             text_frame.columnconfigure(0, weight=1)
             height = 7 if name == "character_extra_json" else 4
@@ -671,12 +701,16 @@ class KnowledgeApp(tk.Tk):
             self.character_texts[name] = text
             if name in {"character_knows", "character_unknown"}:
                 self.bind_reference_text(text)
+            current_row += 1
 
-        ttk.Button(form, text="保存角色", command=self.save_character_form).grid(row=len(labels) + len(text_specs), column=1, sticky="e", pady=(8, 12))
+        ttk.Button(form, text="保存角色", command=self.save_character_form).grid(row=current_row, column=1, sticky="e", pady=(8, 12))
         self.create_character_dnd_panel(form_area)
+        self.toggle_character_dnd_panel()
 
     def create_character_dnd_panel(self, parent):
+        self.character_dnd_pane = parent
         panel = ttk.LabelFrame(parent, text="DND面板")
+        self.character_dnd_panel = panel
         parent.add(panel, weight=2)
         panel.columnconfigure(0, weight=1)
         panel.rowconfigure(14, weight=1)
@@ -684,7 +718,8 @@ class KnowledgeApp(tk.Tk):
         self.character_dnd_texts = {}
         self.character_dnd_stat_vars = {}
 
-        ttk.Button(panel, text="折叠/展开", command=self.toggle_character_dnd_panel).grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        self.character_dnd_toggle_button = ttk.Button(panel, text="隐藏 DND 面板", command=self.toggle_character_dnd_panel)
+        self.character_dnd_toggle_button.grid(row=0, column=0, sticky="ew", pady=(0, 6))
         self.character_dnd_body = ttk.Frame(panel)
         self.character_dnd_body.grid(row=1, column=0, sticky="nsew")
         self.character_dnd_body.columnconfigure(0, weight=1)
@@ -735,10 +770,18 @@ class KnowledgeApp(tk.Tk):
 
     def toggle_character_dnd_panel(self):
         if self.character_dnd_collapsed.get():
-            self.character_dnd_body.grid()
+            if self.character_dnd_pane and self.character_dnd_panel:
+                self.character_dnd_pane.add(self.character_dnd_panel, weight=2)
+            if hasattr(self, "character_dnd_show_button"):
+                self.character_dnd_show_button.place_forget()
+            self.character_dnd_toggle_button.configure(text="隐藏 DND 面板")
             self.character_dnd_collapsed.set(False)
         else:
-            self.character_dnd_body.grid_remove()
+            if self.character_dnd_pane and self.character_dnd_panel:
+                self.character_dnd_pane.forget(self.character_dnd_panel)
+            if hasattr(self, "character_dnd_show_button"):
+                self.character_dnd_show_button.place(relx=1.0, x=-28, y=4, anchor="ne")
+                self.character_dnd_show_button.lift()
             self.character_dnd_collapsed.set(True)
 
     def randomize_character_stats(self):
@@ -790,6 +833,51 @@ class KnowledgeApp(tk.Tk):
             return " ".join(parts[:-1]), int(parts[-1])
         return parts[0], 1
 
+    def dnd_stat_labels(self):
+        return {"str": "力量", "dex": "敏捷", "con": "体质", "int": "智力", "wis": "感知", "cha": "魅力"}
+
+    def parse_race_adjustments(self, race_rule):
+        labels = self.dnd_stat_labels()
+        by_label = {label: key for key, label in labels.items()}
+        adjustments = {key: 0 for key in labels}
+        details = []
+        unresolved = []
+        if not race_rule:
+            return adjustments, details, unresolved
+        raw = str(race_rule.get("abilityAdjustments", "") or "").strip()
+        if not raw or raw == "无":
+            return adjustments, details, unresolved
+        chunks = [x.strip() for x in re.split(r"[，,；;\n]+", raw) if x.strip()]
+        generic_numbers = []
+        for chunk in chunks:
+            matched = False
+            for label, key in by_label.items():
+                if label not in chunk:
+                    continue
+                matched = True
+                numbers = re.findall(r"[-+]?\d+", chunk)
+                if numbers:
+                    value = int(numbers[-1])
+                    adjustments[key] += value
+                    details.append((label, value, chunk))
+                else:
+                    unresolved.append(chunk)
+                break
+            if not matched:
+                generic_numbers.extend(int(x) for x in re.findall(r"[-+]?\d+", chunk))
+        if not details and generic_numbers:
+            unresolved.append(raw)
+        return adjustments, details, unresolved
+
+    def dnd_final_stats(self, data):
+        base_stats = data.get("stats", {})
+        race = self.get_rule(data.get("race", ""))
+        adjustments, details, unresolved = self.parse_race_adjustments(race)
+        final_stats = {}
+        for key in self.dnd_stat_labels():
+            final_stats[key] = self.parse_int(base_stats.get(key), 10) + adjustments.get(key, 0)
+        return final_stats, adjustments, details, unresolved, race
+
     def refresh_character_dnd_preview(self):
         if not hasattr(self, "character_dnd_preview"):
             return
@@ -825,14 +913,26 @@ class KnowledgeApp(tk.Tk):
 
     def build_dnd_stat_preview(self, data):
         stats = data.get("stats", {})
-        labels = {"str": "力量", "dex": "敏捷", "con": "体质", "int": "智力", "wis": "感知", "cha": "魅力"}
+        labels = self.dnd_stat_labels()
         if not stats:
             return []
+        final_stats, adjustments, details, unresolved, race = self.dnd_final_stats(data)
         lines = ["## 基础属性"]
+        if race:
+            lines.append(f"- 种族：{race.get('name', data.get('race', ''))}")
+            if details:
+                lines.append("- 种族属性调整：" + "；".join(f"{label} {value:+d}" for label, value, _raw in details))
+            if unresolved:
+                lines.append("- 未应用的种族属性说明：" + "；".join(unresolved))
         for key, label in labels.items():
             value = self.parse_int(stats.get(key), 10)
-            mod = (value - 10) // 2
-            lines.append(f"- {label} {value}（调整值 {mod:+d}）")
+            race_adjust = adjustments.get(key, 0)
+            final_value = final_stats[key]
+            mod = (final_value - 10) // 2
+            if race_adjust:
+                lines.append(f"- {label} {value} {race_adjust:+d} = {final_value}（调整值 {mod:+d}）")
+            else:
+                lines.append(f"- {label} {final_value}（调整值 {mod:+d}）")
         lines.append("")
         return lines
 
@@ -840,8 +940,9 @@ class KnowledgeApp(tk.Tk):
         class_lines = data.get("classes", [])
         if not class_lines:
             return []
-        con_mod = (self.parse_int(data.get("stats", {}).get("con"), 10) - 10) // 2
-        int_mod = (self.parse_int(data.get("stats", {}).get("int"), 10) - 10) // 2
+        final_stats, _adjustments, _details, _unresolved, _race = self.dnd_final_stats(data)
+        con_mod = (self.parse_int(final_stats.get("con"), 10) - 10) // 2
+        int_mod = (self.parse_int(final_stats.get("int"), 10) - 10) // 2
         total_bab = 0
         total_skill_points = 0
         hp_parts = []
@@ -851,7 +952,7 @@ class KnowledgeApp(tk.Tk):
             rule = self.get_rule(rule_id)
             if not rule:
                 continue
-            hit_die = self.parse_int(str(rule.get("hitDie", "")).replace("d", ""), 0)
+            hit_die = self.parse_int(str(rule.get("hitDie", "")).lower().replace("d", ""), 0)
             bab_type = rule.get("bab", "")
             skill_base = self.parse_int(rule.get("skillPoints", ""), 0)
             hp_rolls = [random.randint(1, hit_die) if hit_die else 0 for _ in range(level)]
@@ -898,6 +999,13 @@ class KnowledgeApp(tk.Tk):
         tree = ttk.Treeview(tab, show="tree")
         tree.grid(row=1, column=0, sticky="nsew", padx=(0, 8))
         tree.bind("<<TreeviewSelect>>", lambda _event, t=rule_type: self.on_rule_select(t))
+        tree.bind("<Button-3>", lambda event, t=rule_type: self.show_rule_tree_menu(event, t))
+        tree.bind("<ButtonPress-1>", lambda event, t=rule_type: self.start_rule_drag(event, t), add="+")
+        tree.bind("<B1-Motion>", lambda event, t=rule_type: self.update_rule_drag(event, t), add="+")
+        tree.bind("<ButtonRelease-1>", lambda event, t=rule_type: self.finish_rule_drag(event, t), add="+")
+        tree.tag_configure("rule_category", foreground="#555555")
+        tree.tag_configure("rule_item", foreground="#7A4F00")
+        tree.tag_configure("drop_target", background="#D9EAF7")
         self.rule_trees[rule_type] = tree
 
         form = ttk.Frame(tab)
@@ -928,13 +1036,29 @@ class KnowledgeApp(tk.Tk):
 
     def refresh_rule_tree(self, rule_type):
         tree = self.rule_trees[rule_type]
+        open_state = self.capture_tree_open_state(tree)
         tree.delete(*tree.get_children())
+        nodes = {}
         for rule in sorted(self.rules_for_type(rule_type), key=lambda x: (x.get("category", ""), x.get("name", ""))):
-            category = rule.get("category", "未分类")
-            category_iid = f"category::{category}"
-            if not tree.exists(category_iid):
-                tree.insert("", "end", iid=category_iid, text=f"▸ {category}", open=True)
-            tree.insert(category_iid, "end", iid=rule["id"], text=rule.get("name", rule["id"]))
+            parts = [p for p in rule.get("category", "未分类").split("/") if p]
+            parent = ""
+            path = ""
+            for part in parts:
+                path = f"{path}/{part}" if path else part
+                category_iid = f"rule_category::{rule_type}::{path}"
+                if category_iid not in nodes:
+                    nodes[category_iid] = tree.insert(
+                        parent,
+                        "end",
+                        iid=category_iid,
+                        text=f"▸ {part}",
+                        open=True,
+                        values=("category", path),
+                        tags=("rule_category",),
+                    )
+                parent = category_iid
+            tree.insert(parent, "end", iid=rule["id"], text=rule.get("name", rule["id"]), values=("rule", rule["id"]), tags=("rule_item",))
+        self.restore_tree_open_state(tree, open_state)
 
     def on_rule_select(self, rule_type):
         selected = self.rule_trees[rule_type].selection()
@@ -944,6 +1068,246 @@ class KnowledgeApp(tk.Tk):
         if rule:
             self.selected_rule_ids[rule_type] = rule["id"]
             self.load_rule_form(rule_type, rule)
+
+    def rule_tree_node_type(self, rule_type, node):
+        if not node:
+            return "blank"
+        if self.get_rule(node):
+            return "rule"
+        tree = self.rule_trees[rule_type]
+        values = tree.item(node, "values") if tree.exists(node) else ()
+        if values and values[0] == "category":
+            return "category"
+        return "blank"
+
+    def rule_tree_category_path(self, rule_type, node):
+        if not node:
+            return ""
+        rule = self.get_rule(node)
+        if rule:
+            return rule.get("category", "")
+        tree = self.rule_trees[rule_type]
+        if not tree.exists(node):
+            return ""
+        values = tree.item(node, "values")
+        if values and values[0] == "category":
+            return values[1]
+        return ""
+
+    def show_rule_tree_menu(self, event, rule_type):
+        tree = self.rule_trees[rule_type]
+        node = tree.identify_row(event.y)
+        if node:
+            tree.selection_set(node)
+        node_type = self.rule_tree_node_type(rule_type, node)
+        menu = tk.Menu(self, tearoff=0)
+        if node_type == "category":
+            menu.add_command(label="重命名分类", command=lambda: self.rename_rule_category(rule_type, node))
+            menu.add_command(label="添加子分类", command=lambda: self.add_child_rule_category(rule_type, node))
+            menu.add_command(label="添加同级分类", command=lambda: self.add_sibling_rule_category(rule_type, node))
+            menu.add_separator()
+            menu.add_command(label="添加条目", command=lambda: self.create_rule(rule_type, category=self.rule_tree_category_path(rule_type, node)))
+        elif node_type == "rule":
+            menu.add_command(label="重命名条目", command=lambda: self.rename_rule_item(rule_type, node))
+            menu.add_command(label="添加同级条目", command=lambda: self.create_rule(rule_type, category=self.rule_tree_category_path(rule_type, node)))
+            menu.add_separator()
+            menu.add_command(label="删除条目", command=lambda: self.delete_rule(rule_type, rule_id=node))
+        else:
+            menu.add_command(label="添加顶级分类", command=lambda: self.add_top_rule_category(rule_type))
+            menu.add_command(label="添加顶级条目", command=lambda: self.create_rule(rule_type))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def rename_rule_item(self, rule_type, rule_id):
+        rule = self.get_rule(rule_id)
+        if not rule:
+            return
+        new_name = self.prompt_text("重命名条目", "新名称", rule.get("name", ""))
+        if not new_name:
+            return
+        rule["name"] = new_name
+        self.save_rules()
+        self.refresh_rule_tree(rule_type)
+        self.rule_trees[rule_type].selection_set(rule_id)
+        self.load_rule_form(rule_type, rule)
+
+    def rename_rule_category(self, rule_type, node):
+        old_path = self.rule_tree_category_path(rule_type, node)
+        old_name = old_path.split("/")[-1] if old_path else ""
+        new_name = self.prompt_text("重命名分类", "新分类名", old_name)
+        if not old_path or not new_name:
+            return
+        parent_path = "/".join(old_path.split("/")[:-1])
+        new_path = f"{parent_path}/{new_name}" if parent_path else new_name
+        self.replace_rule_category_prefix(rule_type, old_path, new_path)
+
+    def add_child_rule_category(self, rule_type, node):
+        base = self.rule_tree_category_path(rule_type, node)
+        name = self.prompt_text("添加子分类", "分类名", "新分类")
+        if name:
+            category = f"{base}/{name}" if base else name
+            self.create_rule(rule_type, category=category, name=f"{name} 新条目")
+
+    def add_sibling_rule_category(self, rule_type, node):
+        base = self.rule_tree_category_path(rule_type, node)
+        parent = "/".join(base.split("/")[:-1])
+        name = self.prompt_text("添加同级分类", "分类名", "新分类")
+        if name:
+            category = f"{parent}/{name}" if parent else name
+            self.create_rule(rule_type, category=category, name=f"{name} 新条目")
+
+    def add_top_rule_category(self, rule_type):
+        name = self.prompt_text("添加顶级分类", "分类名", "新分类")
+        if name:
+            self.create_rule(rule_type, category=name, name=f"{name} 新条目")
+
+    def replace_rule_category_prefix(self, rule_type, old_path, new_path):
+        prefix = old_path + "/"
+        changed = False
+        for rule in self.rules_for_type(rule_type):
+            category = rule.get("category", "")
+            if category == old_path:
+                rule["category"] = new_path
+                changed = True
+            elif category.startswith(prefix):
+                rule["category"] = new_path + category[len(old_path):]
+                changed = True
+        if changed:
+            self.save_rules()
+            self.refresh_rule_tree(rule_type)
+            self.status_var.set(f"规则分类已更新：{old_path} -> {new_path}")
+
+    def start_rule_drag(self, event, rule_type):
+        tree = self.rule_trees[rule_type]
+        node = tree.identify_row(event.y)
+        if not node:
+            return
+        nodes = self.rule_drag_source_nodes(rule_type, node)
+        self.drag_info = {"tree": tree, "kind": "rule", "rule_type": rule_type, "node": node, "nodes": nodes}
+        if node in tree.selection() and len(tree.selection()) > 1:
+            return "break"
+
+    def update_rule_drag(self, event, rule_type):
+        tree = self.rule_trees[rule_type]
+        if not self.drag_info or self.drag_info.get("tree") is not tree or self.drag_info.get("kind") != "rule":
+            return
+        target = tree.identify_row(event.y)
+        self.set_drag_target(tree, target)
+
+    def finish_rule_drag(self, event, rule_type):
+        tree = self.rule_trees[rule_type]
+        if not self.drag_info or self.drag_info.get("tree") is not tree or self.drag_info.get("kind") != "rule":
+            return
+        source = self.drag_info["node"]
+        sources = self.normalize_rule_drag_sources(rule_type, self.drag_info.get("nodes", [source]))
+        target = tree.identify_row(event.y)
+        self.drag_info = None
+        self.clear_drag_target(tree)
+        if not source or not target or target in sources:
+            return
+        if not sources:
+            return
+        self.move_rule_nodes(rule_type, sources, target)
+
+    def rule_drag_source_nodes(self, rule_type, node):
+        tree = self.rule_trees[rule_type]
+        selected = [x for x in tree.selection() if tree.exists(x)]
+        if node in selected:
+            return selected
+        return [node]
+
+    def normalize_rule_drag_sources(self, rule_type, sources):
+        tree = self.rule_trees[rule_type]
+        existing = []
+        seen = set()
+        for node in sources:
+            if node and tree.exists(node) and node not in seen:
+                existing.append(node)
+                seen.add(node)
+        category_paths = [
+            self.rule_tree_category_path(rule_type, node)
+            for node in existing
+            if self.rule_tree_node_type(rule_type, node) == "category"
+        ]
+        normalized = []
+        for node in existing:
+            node_type = self.rule_tree_node_type(rule_type, node)
+            if node_type == "category":
+                path = self.rule_tree_category_path(rule_type, node)
+                if any(path.startswith(other + "/") for other in category_paths if other and other != path):
+                    continue
+            elif node_type == "rule":
+                rule = self.get_rule(node)
+                category = rule.get("category", "") if rule else ""
+                if any(category == path or category.startswith(path + "/") for path in category_paths if path):
+                    continue
+            normalized.append(node)
+        return normalized
+
+    def rule_drag_source_label(self, rule_type, nodes):
+        nodes = self.normalize_rule_drag_sources(rule_type, nodes)
+        if len(nodes) == 1:
+            return self.rule_drag_label(rule_type, nodes[0])
+        return f"{len(nodes)} 个规则项"
+
+    def rule_drag_label(self, rule_type, node):
+        node_type = self.rule_tree_node_type(rule_type, node)
+        if node_type == "category":
+            return f"分类 {self.rule_tree_category_path(rule_type, node)}"
+        rule = self.get_rule(node)
+        if rule:
+            return f"条目 {rule.get('name', node)}"
+        return "空白"
+
+    def rule_drop_category_path(self, rule_type, target):
+        node_type = self.rule_tree_node_type(rule_type, target)
+        if node_type == "category":
+            return self.rule_tree_category_path(rule_type, target)
+        rule = self.get_rule(target)
+        if rule:
+            return rule.get("category", "")
+        return ""
+
+    def rule_category_drop_path(self, rule_type, old_path, target):
+        target_path = self.rule_drop_category_path(rule_type, target)
+        name = old_path.split("/")[-1]
+        return f"{target_path}/{name}" if target_path else name
+
+    def move_rule_nodes(self, rule_type, sources, target):
+        target_category = self.rule_drop_category_path(rule_type, target)
+        category_moves = []
+        rule_moves = []
+        for source in sources:
+            node_type = self.rule_tree_node_type(rule_type, source)
+            if node_type == "category":
+                old_path = self.rule_tree_category_path(rule_type, source)
+                new_path = self.rule_category_drop_path(rule_type, old_path, target)
+                if old_path and new_path != old_path and not new_path.startswith(old_path + "/"):
+                    category_moves.append((old_path, new_path))
+            elif node_type == "rule":
+                rule = self.get_rule(source)
+                if rule and rule.get("category", "") != target_category:
+                    rule_moves.append((rule, target_category))
+        if not category_moves and not rule_moves:
+            self.status_var.set("规则拖动没有产生变化")
+            return
+        for old_path, new_path in category_moves:
+            prefix = old_path + "/"
+            for rule in self.rules_for_type(rule_type):
+                category = rule.get("category", "")
+                if category == old_path:
+                    rule["category"] = new_path
+                elif category.startswith(prefix):
+                    rule["category"] = new_path + category[len(old_path):]
+        for rule, new_category in rule_moves:
+            rule["category"] = new_category
+        self.save_rules()
+        self.refresh_rule_tree(rule_type)
+        moved_ids = [rule["id"] for rule, _new_category in rule_moves]
+        tree = self.rule_trees[rule_type]
+        if moved_ids:
+            tree.selection_set(moved_ids)
+            tree.see(moved_ids[-1])
+        self.status_var.set(f"已移动 {len(category_moves) + len(rule_moves)} 个规则项")
 
     def get_rule(self, rule_id):
         return next((x for x in self.rules_data.get("rules", []) if x.get("id") == rule_id), None)
@@ -969,14 +1333,14 @@ class KnowledgeApp(tk.Tk):
         data["category"] = data.get("category") or f"3R/{RULE_TYPES[rule_type]['label']}"
         return data
 
-    def create_rule(self, rule_type):
+    def create_rule(self, rule_type, category=None, name="新条目"):
         base = f"rule.{rule_type}.new"
         rule_id = base
         i = 1
         while self.get_rule(rule_id):
             i += 1
             rule_id = f"{base}_{i}"
-        rule = {"id": rule_id, "type": rule_type, "name": "新条目", "category": f"3R/{RULE_TYPES[rule_type]['label']}", "source": ""}
+        rule = {"id": rule_id, "type": rule_type, "name": name, "category": category or f"3R/{RULE_TYPES[rule_type]['label']}", "source": ""}
         for key, _label, _kind in RULE_TYPES[rule_type]["fields"]:
             rule.setdefault(key, "")
         self.rules_data.setdefault("rules", []).append(rule)
@@ -1001,8 +1365,8 @@ class KnowledgeApp(tk.Tk):
         self.rule_trees[rule_type].selection_set(rule["id"])
         messagebox.showinfo("保存成功", f"{self.safe_filename(rule['id'])}.json 文件已更新！")
 
-    def delete_rule(self, rule_type):
-        rule_id = self.selected_rule_ids.get(rule_type)
+    def delete_rule(self, rule_type, rule_id=None):
+        rule_id = rule_id or self.selected_rule_ids.get(rule_type)
         if not rule_id:
             return
         rule = self.get_rule(rule_id)
@@ -1143,7 +1507,7 @@ class KnowledgeApp(tk.Tk):
         self.refresh_entries()
         self.refresh_characters()
         self.refresh_output_combo()
-        self.path_label.configure(text=str(self.data_path.resolve()))
+        self.path_label.configure(text=f"知识库：{self.data_path.resolve()} | rules：{self.rules_path.resolve()}")
 
     def refresh_tree(self, tree, rows, search):
         open_state = self.capture_tree_open_state(tree)
@@ -1473,18 +1837,14 @@ class KnowledgeApp(tk.Tk):
         if node:
             nodes = self.drag_source_nodes(tree, node)
             self.drag_info = {"tree": tree, "kind": kind, "node": node, "nodes": nodes}
-            self.status_var.set(f"正在拖动：{self.drag_source_label(tree, nodes)}")
+            if node in tree.selection() and len(tree.selection()) > 1:
+                return "break"
 
     def update_tree_drag(self, event, tree, kind):
         if not self.drag_info or self.drag_info.get("tree") is not tree:
             return
         target = tree.identify_row(event.y)
         self.set_drag_target(tree, target)
-        sources = self.drag_info.get("nodes", [self.drag_info["node"]])
-        if target:
-            self.status_var.set(f"正在拖动：{self.drag_source_label(tree, sources)} → {self.drop_target_label(tree, target, kind)}")
-        else:
-            self.status_var.set(f"正在拖动：{self.drag_source_label(tree, sources)} → 空白")
 
     def set_drag_target(self, tree, target):
         if self.drag_target and tree.exists(self.drag_target):
@@ -1508,17 +1868,13 @@ class KnowledgeApp(tk.Tk):
         self.drag_info = None
         self.clear_drag_target(tree)
         if not source or not target or source == target:
-            self.status_var.set("拖动已取消")
             return
         sources = self.normalize_drag_sources(tree, sources)
         if not sources:
-            self.status_var.set("拖动已取消")
             return
         if target in sources:
-            self.status_var.set("拖动已取消：目标包含在选中项中")
             return
         source = sources[0]
-        self.status_var.set(f"拖动：{self.drag_source_label(tree, sources)} → {self.drag_label(tree, target)}")
         if len(sources) > 1:
             self.move_nodes(tree, sources, target, kind)
             return
@@ -1681,6 +2037,10 @@ class KnowledgeApp(tk.Tk):
             item["level"] = new_level
         self.save_data()
         self.refresh_for_kind(kind)
+        moved_ids = [item["id"] for item, _new_category, _new_parent, _new_level in changes]
+        if moved_ids:
+            tree.selection_set(moved_ids)
+            tree.see(moved_ids[-1])
         self.status_var.set(f"已批量移动 {len(category_moves) + len(changes)} 个选中项")
 
     def all_categories(self):
@@ -1827,6 +2187,159 @@ class KnowledgeApp(tk.Tk):
             widget.insert(0, current[:start] + replacement + current[end:])
             widget.icursor(start + len(replacement))
         return "break"
+
+    def open_knowledge_selector(self):
+        knows_text = self.character_texts.get("character_knows")
+        unknown_text = self.character_texts.get("character_unknown")
+        if not knows_text or not unknown_text:
+            return
+        dialog = tk.Toplevel(self)
+        dialog.title("选择角色知识")
+        dialog.transient(self)
+        dialog.grab_set()
+        dialog.geometry("760x520")
+        dialog.minsize(620, 420)
+        dialog.columnconfigure(0, weight=1)
+        dialog.rowconfigure(1, weight=1)
+
+        search_var = tk.StringVar()
+        top = ttk.Frame(dialog, padding=(8, 8, 8, 4))
+        top.grid(row=0, column=0, sticky="ew")
+        top.columnconfigure(1, weight=1)
+        ttk.Label(top, text="搜索").grid(row=0, column=0, padx=(0, 6))
+        search_entry = ttk.Entry(top, textvariable=search_var)
+        search_entry.grid(row=0, column=1, sticky="ew")
+
+        body = ttk.Frame(dialog, padding=(8, 0, 8, 4))
+        body.grid(row=1, column=0, sticky="nsew")
+        body.columnconfigure(0, weight=1)
+        body.rowconfigure(0, weight=1)
+        tree = ttk.Treeview(body, columns=("id", "category"), show="tree headings", selectmode="none")
+        tree.heading("#0", text="知识树")
+        tree.heading("id", text="ID")
+        tree.heading("category", text="分类")
+        tree.column("#0", width=240, stretch=True)
+        tree.column("id", width=220, stretch=True)
+        tree.column("category", width=180, stretch=True)
+        tree.grid(row=0, column=0, sticky="nsew")
+        tree.tag_configure("selector_category", foreground="#555555")
+        tree.tag_configure("selector_known", foreground="#0B5394")
+        tree.tag_configure("selector_unknown", foreground="#B00020")
+        tree.tag_configure("selector_unchecked", foreground="#666666")
+        scroll = ttk.Scrollbar(body, orient="vertical", command=tree.yview)
+        scroll.grid(row=0, column=1, sticky="ns")
+        tree.configure(yscrollcommand=scroll.set)
+
+        known_ids = set(self.lines("character_knows"))
+        unknown_ids = set(self.lines("character_unknown")) - known_ids
+
+        def item_label(item):
+            return item.get("title", item.get("id", ""))
+
+        def refresh_list(*_args):
+            query = search_var.get().strip().lower()
+            open_state = self.capture_tree_open_state(tree)
+            tree.delete(*tree.get_children())
+            category_nodes = {}
+
+            def ensure_category(path):
+                parent = ""
+                current = ""
+                for part in [x for x in path.split("/") if x]:
+                    current = f"{current}/{part}" if current else part
+                    iid = f"selector_category::{current}"
+                    if iid not in category_nodes:
+                        category_nodes[iid] = tree.insert(
+                            parent,
+                            "end",
+                            iid=iid,
+                            text=f"▸ {part}",
+                            values=("", current),
+                            open=True,
+                            tags=("selector_category",),
+                        )
+                    parent = iid
+                return parent
+
+            for item in sorted(self.data.get("entries", []), key=lambda x: (x.get("category", ""), item_label(x))):
+                blob = json.dumps(item, ensure_ascii=False).lower()
+                if query and query not in blob:
+                    continue
+                item_id = item["id"]
+                category = item.get("category", "未分类")
+                parent = ensure_category(category)
+                if item_id in known_ids:
+                    mark = "✓"
+                    tag = "selector_known"
+                elif item_id in unknown_ids:
+                    mark = "✕"
+                    tag = "selector_unknown"
+                else:
+                    mark = "☐"
+                    tag = "selector_unchecked"
+                tree.insert(parent, "end", iid=item_id, text=f"{mark} {item_label(item)}", values=(item_id, category), tags=(tag,))
+            self.restore_tree_open_state(tree, open_state)
+
+        def toggle_checked(event, reverse=False):
+            node = tree.identify_row(event.y)
+            if not node or not self.get_entry(node):
+                return
+            if reverse:
+                if node in unknown_ids:
+                    unknown_ids.remove(node)
+                    known_ids.add(node)
+                elif node in known_ids:
+                    known_ids.remove(node)
+                else:
+                    unknown_ids.add(node)
+            else:
+                if node in known_ids:
+                    known_ids.remove(node)
+                    unknown_ids.add(node)
+                elif node in unknown_ids:
+                    unknown_ids.remove(node)
+                else:
+                    known_ids.add(node)
+            refresh_list()
+            if tree.exists(node):
+                tree.see(node)
+            return "break"
+
+        def ordered_ids(id_set):
+            visible_order = []
+
+            def walk(node):
+                if self.get_entry(node) and node in id_set:
+                    visible_order.append(node)
+                for child in tree.get_children(node):
+                    walk(child)
+
+            for root in tree.get_children():
+                walk(root)
+            hidden = [item_id for item_id in id_set if item_id not in visible_order and self.get_entry(item_id)]
+            return visible_order + sorted(hidden)
+
+        def write_ids():
+            known = ordered_ids(known_ids)
+            unknown = ordered_ids(unknown_ids)
+            knows_text.delete("1.0", "end")
+            knows_text.insert("1.0", "\n".join(known))
+            unknown_text.delete("1.0", "end")
+            unknown_text.insert("1.0", "\n".join(unknown))
+            dialog.destroy()
+
+        buttons = ttk.Frame(dialog, padding=(8, 4, 8, 8))
+        buttons.grid(row=2, column=0, sticky="ew")
+        ttk.Label(buttons, text="左键：☐→✓→✕；右键：☐→✕→✓").pack(side="left", padx=3)
+        ttk.Button(buttons, text="应用", command=write_ids).pack(side="right", padx=3)
+        ttk.Button(buttons, text="取消", command=dialog.destroy).pack(side="right", padx=3)
+
+        tree.bind("<Button-1>", lambda event: toggle_checked(event, reverse=False))
+        tree.bind("<Button-3>", lambda event: toggle_checked(event, reverse=True))
+        tree.bind("<Double-Button-1>", lambda event: toggle_checked(event, reverse=False))
+        search_var.trace_add("write", refresh_list)
+        refresh_list()
+        search_entry.focus_set()
 
     def lookup_id(self, item_id):
         return self.get_entry(item_id) or self.get_character(item_id) or self.get_rule(item_id)
@@ -2285,14 +2798,16 @@ class KnowledgeApp(tk.Tk):
         if not path:
             return
         self.data_path = Path(path)
+        self.rules_path = self.data_path / RULES_DIR
         self.data = self.load_data(self.data_path)
+        self.rules_data = self.load_rules(self.rules_path)
         self.clear_history()
         self.refresh_all()
 
     def save_current(self):
         if not self.sync_current_form():
             return
-        saved_files = self.save_data(only_changed=True)
+        saved_files = self.save_workspace(only_changed=True)
         self.show_save_all_success(saved_files)
 
     def sync_current_form(self):
@@ -2307,8 +2822,10 @@ class KnowledgeApp(tk.Tk):
         path = filedialog.askdirectory(title="另存到知识库文件夹")
         if not path:
             return
-        self.data_path = Path(path)
-        saved_files = self.save_data()
+        base_path = Path(path)
+        self.data_path = base_path
+        self.rules_path = base_path / RULES_DIR
+        saved_files = self.save_workspace(self.data_path, self.rules_path, only_changed=False)
         self.clear_history()
         self.refresh_all()
         self.show_save_all_success(saved_files)
