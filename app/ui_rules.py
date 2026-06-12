@@ -3,6 +3,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from app.constants import RULE_TYPES
+from app.money import coin_parts_from_copper, copper_from_coin_parts, parse_weight_value
 from app.rule_logic import (
     create_rule_item,
     get_rule as find_rule,
@@ -17,6 +18,7 @@ class RuleUIMixin:
         self.rule_trees = {}
         self.rule_forms = {}
         self.selected_rule_ids = {}
+        self.integer_validate_cmd = (self.register(self.validate_integer_input), "%P")
         for rule_type, spec in RULE_TYPES.items():
             self.create_rule_tab(rule_type, spec)
 
@@ -57,7 +59,32 @@ class RuleUIMixin:
         widgets["id"] = ("entry", id_var)
         for row, (key, label, kind) in enumerate(spec["fields"], start=1):
             ttk.Label(form, text=label).grid(row=row, column=0, sticky="nw", pady=2)
-            if kind == "text":
+            if rule_type == "items" and key == "price":
+                frame = ttk.Frame(form)
+                frame.grid(row=row, column=1, sticky="ew", pady=2)
+                for col in range(9):
+                    frame.columnconfigure(col, weight=1 if col in {1, 3, 5, 7} else 0)
+                vars_by_coin = {
+                    "pp": tk.StringVar(value="0"),
+                    "gp": tk.StringVar(value="0"),
+                    "sp": tk.StringVar(value="0"),
+                    "cp": tk.StringVar(value="0"),
+                    "copper": tk.StringVar(value="0"),
+                }
+                labels = [("pp", "铂金币"), ("gp", "金币"), ("sp", "银币"), ("cp", "铜币"), ("copper", "铜币总值")]
+                for index, (coin_key, coin_label) in enumerate(labels):
+                    ttk.Label(frame, text=coin_label).grid(row=0, column=index * 2, sticky="w", padx=(0, 2))
+                    entry = ttk.Entry(
+                        frame,
+                        textvariable=vars_by_coin[coin_key],
+                        width=8,
+                        validate="key",
+                        validatecommand=self.integer_validate_cmd,
+                    )
+                    entry.grid(row=0, column=index * 2 + 1, sticky="ew", padx=(0, 6))
+                widgets[key] = ("money", vars_by_coin)
+                self.bind_money_fields(vars_by_coin)
+            elif kind == "text":
                 text = tk.Text(form, wrap="word", height=6)
                 text.grid(row=row, column=1, sticky="ew", pady=2)
                 widgets[key] = ("text", text)
@@ -341,10 +368,43 @@ class RuleUIMixin:
     def get_rule(self, rule_id):
         return find_rule(self.rules_data, rule_id)
 
+    def validate_integer_input(self, value):
+        return value == "" or value.isdigit()
+
+    def bind_money_fields(self, vars_by_coin):
+        syncing = {"active": False}
+
+        def set_var(key, value):
+            vars_by_coin[key].set(str(value))
+
+        def update_total(*_args):
+            if syncing["active"]:
+                return
+            syncing["active"] = True
+            set_var("copper", copper_from_coin_parts(vars_by_coin))
+            syncing["active"] = False
+
+        def update_parts(*_args):
+            if syncing["active"]:
+                return
+            syncing["active"] = True
+            parts = coin_parts_from_copper(vars_by_coin["copper"].get())
+            for key in ["pp", "gp", "sp", "cp"]:
+                set_var(key, parts[key])
+            syncing["active"] = False
+
+        for key in ["pp", "gp", "sp", "cp"]:
+            vars_by_coin[key].trace_add("write", update_total)
+        vars_by_coin["copper"].trace_add("write", update_parts)
+
     def load_rule_form(self, rule_type, rule):
         for key, (kind, widget) in self.rule_forms[rule_type].items():
             value = rule.get(key, "")
-            if kind == "text":
+            if kind == "money":
+                parts = coin_parts_from_copper(value)
+                for coin_key, coin_value in parts.items():
+                    widget[coin_key].set(str(coin_value))
+            elif kind == "text":
                 widget.delete("1.0", "end")
                 widget.insert("1.0", value)
             else:
@@ -355,8 +415,12 @@ class RuleUIMixin:
         for key, (kind, widget) in self.rule_forms[rule_type].items():
             if kind == "text":
                 data[key] = widget.get("1.0", "end").strip()
+            elif kind == "money":
+                data[key] = copper_from_coin_parts(widget)
             else:
                 data[key] = widget.get().strip()
+        if rule_type == "items":
+            data["weight"] = parse_weight_value(data.get("weight", ""))
         return normalize_rule_form_data(rule_type, data)
 
     def create_rule(self, rule_type, category=None, name="新条目"):

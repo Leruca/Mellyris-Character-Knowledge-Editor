@@ -1,0 +1,10 @@
+{
+  "id": "rule.feat.寓守于攻",
+  "type": "feats",
+  "name": "寓守于攻",
+  "category": "3R/专长/战斗",
+  "source": "3R 玩家手册",
+  "prerequisites": "智力13",
+  "benefit": "进行近战攻击时，可以选择攻击检定减值，并获得等量闪避加值到防御等级，持续到下一轮行动前。",
+  "description": "用于测试带前置条件的防御型专长。"
+}

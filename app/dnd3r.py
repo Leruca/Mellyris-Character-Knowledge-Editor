@@ -21,6 +21,15 @@ def parse_class_line(line):
     return parts[0], 1
 
 
+def parse_count_line(line):
+    parts = line.split()
+    if not parts:
+        return "", 0
+    if len(parts) >= 2 and parts[-1].isdigit():
+        return " ".join(parts[:-1]), int(parts[-1])
+    return parts[0], 1
+
+
 def dnd_stat_labels():
     return dict(STAT_LABELS)
 
@@ -150,12 +159,20 @@ def build_dnd_preview(data, get_rule):
             continue
         lines.append(f"## {label}")
         for value in values:
-            rule_id = parse_class_line(value)[0] if key == "classes" else value
+            if key == "classes":
+                rule_id = parse_class_line(value)[0]
+            elif key == "items":
+                rule_id = parse_count_line(value)[0]
+            else:
+                rule_id = value
             rule = get_rule(rule_id)
             if rule:
                 if key == "classes":
                     _rule_id, level = parse_class_line(value)
                     lines.append(f"- {rule.get('name', rule_id)} {level}级 ({rule_id})")
+                elif key == "items":
+                    _rule_id, count = parse_count_line(value)
+                    lines.append(f"- {rule.get('name', rule_id)} x{count} ({rule_id})")
                 else:
                     lines.append(f"- {rule.get('name', rule_id)} ({rule_id})")
             else:

@@ -1,0 +1,14 @@
+{
+  "id": "rule.spell.治疗轻伤",
+  "type": "spells",
+  "name": "治疗轻伤",
+  "category": "3R/魔法/神术/咒法",
+  "source": "3R 玩家手册",
+  "spellLevel": "牧师1，德鲁伊1，圣武士1，巡林客2",
+  "school": "咒法（治疗）",
+  "castingTime": "标准动作",
+  "range": "接触",
+  "duration": "立即",
+  "savingThrow": "意志减半；见说明",
+  "description": "为接触目标恢复少量生命值；若用于伤害不死生物，目标可进行意志豁免。用于测试神术法术和多职业等级字段。"
+}

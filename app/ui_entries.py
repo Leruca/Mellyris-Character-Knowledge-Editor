@@ -65,6 +65,16 @@ class EntryUIMixin:
             self.entry_widgets[key] = widget
         self.bind_category_autocomplete(self.entry_widgets["category"])
         self.bind_reference_entry(self.entry_widgets["parent"])
+        ttk.Button(
+            form,
+            text="选择",
+            command=lambda: self.select_entry_references(
+                "选择父条目",
+                self.entry_vars["parent"],
+                kinds={"entries"},
+                multi=False,
+            ),
+        ).grid(row=3, column=2, sticky="w", padx=(4, 0), pady=2)
 
         ttk.Label(form, text="内容").grid(row=5, column=0, sticky="nw", pady=2)
         self.entry_content = tk.Text(form, wrap="word", height=12)
@@ -79,6 +89,14 @@ class EntryUIMixin:
         related_entry = ttk.Entry(form, textvariable=self.entry_vars["related"])
         related_entry.grid(row=7, column=1, sticky="ew", pady=2)
         self.bind_reference_entry(related_entry)
+        ttk.Button(
+            form,
+            text="选择",
+            command=lambda: self.select_entry_references(
+                "选择相关引用",
+                self.entry_vars["related"],
+            ),
+        ).grid(row=7, column=2, sticky="w", padx=(4, 0), pady=2)
         ttk.Button(form, text="保存条目", command=self.save_entry_form).grid(row=8, column=1, sticky="e", pady=(8, 0))
 
     def refresh_entries(self):

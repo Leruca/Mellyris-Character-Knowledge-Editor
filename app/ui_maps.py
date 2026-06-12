@@ -60,6 +60,16 @@ class MapUIMixin:
             widget.grid(row=row, column=1, sticky="ew", pady=2)
             self.map_widgets[key] = widget
         self.bind_reference_entry(self.map_widgets["parent"], lambda: [x["id"] for x in self.data.get("maps", [])])
+        ttk.Button(
+            form,
+            text="选择",
+            command=lambda: self.select_entry_references(
+                "选择父地图",
+                self.map_vars["parent"],
+                kinds={"maps"},
+                multi=False,
+            ),
+        ).grid(row=2, column=2, sticky="w", padx=(4, 0), pady=2)
 
         ttk.Label(form, text="描述").grid(row=4, column=0, sticky="nw", pady=2)
         self.map_description = tk.Text(form, wrap="word", height=12)
@@ -68,6 +78,15 @@ class MapUIMixin:
         related_entry = ttk.Entry(form, textvariable=self.map_vars["relatedCharacters"])
         related_entry.grid(row=5, column=1, sticky="ew", pady=2)
         self.bind_reference_entry(related_entry)
+        ttk.Button(
+            form,
+            text="选择",
+            command=lambda: self.select_entry_references(
+                "选择关联角色",
+                self.map_vars["relatedCharacters"],
+                kinds={"characters"},
+            ),
+        ).grid(row=5, column=2, sticky="w", padx=(4, 0), pady=2)
         ttk.Button(form, text="保存地图", command=self.save_map_form).grid(row=6, column=1, sticky="e", pady=(8, 0))
 
     def refresh_maps(self):

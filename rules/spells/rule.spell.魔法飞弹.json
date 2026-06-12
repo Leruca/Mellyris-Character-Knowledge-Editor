@@ -1,0 +1,14 @@
+{
+  "id": "rule.spell.魔法飞弹",
+  "type": "spells",
+  "name": "魔法飞弹",
+  "category": "3R/魔法/奥术/塑能",
+  "source": "3R 玩家手册",
+  "spellLevel": "法师/术士1",
+  "school": "塑能",
+  "castingTime": "标准动作",
+  "range": "中距",
+  "duration": "立即",
+  "savingThrow": "无",
+  "description": "产生一枚或多枚自动命中的力场飞弹，对目标造成力场伤害。用于测试奥术法术引用和法术参数字段。"
+}

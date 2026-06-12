@@ -67,7 +67,7 @@ RULE_TYPES = {
             ("category", "分类", "entry"),
             ("source", "来源", "entry"),
             ("price", "价格", "entry"),
-            ("weight", "重量", "entry"),
+            ("weight", "重量/磅", "entry"),
             ("slot", "装备部位", "entry"),
             ("description", "描述", "text"),
         ],

@@ -1,0 +1,11 @@
+{
+  "id": "rule.item.长剑",
+  "type": "items",
+  "name": "长剑",
+  "category": "3R/物品/武器/军用近战",
+  "source": "3R 玩家手册",
+  "price": 1500,
+  "weight": 4,
+  "slot": "主手或副手",
+  "description": "单手挥砍武器，常用于测试角色装备引用、武器分类和基础物品字段。"
+}

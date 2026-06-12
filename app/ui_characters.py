@@ -238,18 +238,78 @@ class CharacterUIMixin:
 
         ttk.Label(self.character_dnd_body, text="种族引用 ID").grid(row=1, column=0, sticky="w", pady=(4, 1))
         self.character_dnd_race_var = tk.StringVar()
-        race_entry = ttk.Entry(self.character_dnd_body, textvariable=self.character_dnd_race_var)
-        race_entry.grid(row=2, column=0, sticky="ew", pady=(0, 4))
+        race_frame = ttk.Frame(self.character_dnd_body)
+        race_frame.grid(row=2, column=0, sticky="ew", pady=(0, 4))
+        race_frame.columnconfigure(0, weight=1)
+        race_entry = ttk.Entry(race_frame, textvariable=self.character_dnd_race_var)
+        race_entry.grid(row=0, column=0, sticky="ew")
+        ttk.Button(
+            race_frame,
+            text="选择",
+            command=lambda: self.select_entry_references(
+                "选择种族",
+                self.character_dnd_race_var,
+                kinds={"rules"},
+                rule_types={"races"},
+                multi=False,
+            ),
+        ).grid(row=0, column=1, sticky="w", padx=(4, 0))
         self.bind_reference_entry(race_entry)
 
         ttk.Label(self.character_dnd_body, text="职业引用 ID + 等级（每行一个，例如 rule.class.fighter 3）").grid(row=3, column=0, sticky="w", pady=(4, 1))
         self.character_dnd_texts["classes"] = self.create_small_text(self.character_dnd_body, 4, 3)
+        ttk.Button(
+            self.character_dnd_body,
+            text="选择职业",
+            command=lambda: self.select_text_references(
+                "选择职业",
+                self.character_dnd_texts["classes"],
+                kinds={"rules"},
+                rule_types={"classes"},
+                line_formatter=lambda item_id, existing=None, value="1": f"{item_id} {value}",
+                per_item_label="等级",
+                default_value="1",
+            ),
+        ).grid(row=4, column=1, sticky="nw", padx=(4, 0))
         ttk.Label(self.character_dnd_body, text="专长引用 ID（每行一个）").grid(row=5, column=0, sticky="w", pady=(4, 1))
         self.character_dnd_texts["feats"] = self.create_small_text(self.character_dnd_body, 6, 4)
+        ttk.Button(
+            self.character_dnd_body,
+            text="选择专长",
+            command=lambda: self.select_text_references(
+                "选择专长",
+                self.character_dnd_texts["feats"],
+                kinds={"rules"},
+                rule_types={"feats"},
+            ),
+        ).grid(row=6, column=1, sticky="nw", padx=(4, 0))
         ttk.Label(self.character_dnd_body, text="魔法引用 ID（每行一个）").grid(row=7, column=0, sticky="w", pady=(4, 1))
         self.character_dnd_texts["spells"] = self.create_small_text(self.character_dnd_body, 8, 4)
+        ttk.Button(
+            self.character_dnd_body,
+            text="选择魔法",
+            command=lambda: self.select_text_references(
+                "选择魔法",
+                self.character_dnd_texts["spells"],
+                kinds={"rules"},
+                rule_types={"spells"},
+            ),
+        ).grid(row=8, column=1, sticky="nw", padx=(4, 0))
         ttk.Label(self.character_dnd_body, text="物品引用 ID（每行一个）").grid(row=9, column=0, sticky="w", pady=(4, 1))
         self.character_dnd_texts["items"] = self.create_small_text(self.character_dnd_body, 10, 4)
+        ttk.Button(
+            self.character_dnd_body,
+            text="选择物品",
+            command=lambda: self.select_text_references(
+                "选择物品",
+                self.character_dnd_texts["items"],
+                kinds={"rules"},
+                rule_types={"items"},
+                line_formatter=lambda item_id, existing=None, value="1": f"{item_id} {value}",
+                per_item_label="数量",
+                default_value="1",
+            ),
+        ).grid(row=10, column=1, sticky="nw", padx=(4, 0))
 
         self.character_dnd_preview = tk.Text(self.character_dnd_body, wrap="word", height=8)
         self.character_dnd_preview.grid(row=11, column=0, sticky="nsew", pady=(8, 4))
