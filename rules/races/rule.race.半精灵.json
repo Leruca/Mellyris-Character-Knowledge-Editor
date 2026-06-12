@@ -1,0 +1,12 @@
+{
+  "id": "rule.race.半精灵",
+  "type": "races",
+  "name": "半精灵",
+  "category": "3R/种族/核心",
+  "source": "3R 玩家手册",
+  "abilityAdjustments": "感知 见自动卡公式，魅力 见自动卡公式",
+  "size": "中型",
+  "speed": "30",
+  "languages": "见自动卡公式；所有语言",
+  "description": "种类：类人生物\n天赋职业：任何职业\n视觉：见自动卡公式\n法术能力：——\n条件能力：精灵免疫\n武器擅长：——\n武器熟悉：——"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "rule.class.example",
+  "type": "classes",
+  "name": "示例职业",
+  "category": "3R/职业",
+  "summary": "用于说明外部规则引用的示例职业。",
+  "source": "3R 玩家手册",
+  "tags": [
+    "示例"
+  ],
+  "content": "这里填写生命骰、BAB、豁免、职业技能、职业能力等参考内容。"
+}

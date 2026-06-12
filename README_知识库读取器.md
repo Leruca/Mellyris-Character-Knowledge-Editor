@@ -48,6 +48,8 @@ knowledge_base/
   - 个人经历
   - 说话风格
 - 可生成角色扮演上下文
+- 角色扮演输出页右侧包含 3R 任务卡栏位：职业、专长、魔法、物品
+- 3R 栏位会保存到角色 JSON 的 `dnd3r` 字段，并自动生成规则核对任务卡
 - 可校验缺失引用
 - 分类路径输入框支持 `Tab` 自动补全
 - 父条目 ID 输入框支持悬停预览、点击跳转和 `Tab` 补全
@@ -124,3 +126,24 @@ python -m PyInstaller --onefile --windowed --name Mellyris-Character-Knowledge-E
 ```text
 dist/Mellyris-Character-Knowledge-Editor.exe
 ```
+
+## External Rules Reference
+
+The main tab bar includes separate reference tabs for races, classes, feats, spells, and items. These tabs are intended for D&D 3R-style external reference data and sit alongside the knowledge and character tabs.
+
+Each rule type has a fixed JSON shape. Examples include item `price + description`, class `name + hitDie + description`, and spell `spellLevel + description`.
+
+The character editor has a separate DND reference column for linking a character to race, class, feat, spell, and item rule IDs.
+
+The rules reference library uses its own folder and does not mix with character knowledge:
+
+```text
+rules/
+  races/
+  classes/
+  feats/
+  spells/
+  items/
+```
+
+At this stage the tab layout and fixed-field editors are provided first. Large-scale rule table import can be added later.

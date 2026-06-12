@@ -1,0 +1,12 @@
+{
+  "type": "races",
+  "id": "rule.race.example",
+  "name": "示例种族",
+  "category": "3R/种族",
+  "source": "3R 玩家手册",
+  "abilityAdjustments": "+1",
+  "size": "+1",
+  "speed": "+1",
+  "languages": "+1",
+  "description": "+1"
+}

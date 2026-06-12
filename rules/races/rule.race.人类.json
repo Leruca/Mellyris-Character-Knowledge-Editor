@@ -1,0 +1,12 @@
+{
+  "id": "rule.race.人类",
+  "type": "races",
+  "name": "人类",
+  "category": "3R/种族/核心",
+  "source": "3R 玩家手册",
+  "abilityAdjustments": "无",
+  "size": "中型",
+  "speed": "30",
+  "languages": "通用语；所有语言",
+  "description": "种类：类人生物\n天赋职业：任何职业\n视觉：——\n法术能力：——\n条件能力：——\n武器擅长：——\n武器熟悉：——"
+}
