@@ -164,12 +164,15 @@ class MapUIMixin:
                 "relatedCharacters": self.split_list(self.map_vars["relatedCharacters"].get()),
             }
         )
+        self.sync_map_location_links(map_id, existing.get("relatedCharacters", []))
         self.selected_map_id = map_id
         return map_id
 
     def save_map_form(self):
         map_id = self.sync_map_form()
         if not map_id:
+            return
+        if not self.validate_before_save():
             return
         self.save_data()
         self.refresh_maps()

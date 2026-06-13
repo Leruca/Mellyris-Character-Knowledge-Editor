@@ -103,11 +103,27 @@ def validate_workspace(data, parse_int_func=parse_int):
         for related_id in item.get("relatedCharacters", []):
             if related_id not in character_ids:
                 result.problems.append(f"地图 {item['id']} 的 relatedCharacters 缺失：{related_id}")
+            else:
+                character = character_by_id[related_id]
+                if character.get("location") != item["id"]:
+                    character["location"] = item["id"]
+                    mark_changed(related_id, f"角色 {related_id} 所在位置补充地图：{item['id']}")
     for character in data.get("characters", []):
         parent = character.get("parent", "")
         if parent:
             character.pop("parent", None)
             mark_changed(character["id"], f"角色 {character['id']} 清除父条目：{parent}")
+        location_id = character.get("location", "")
+        if location_id:
+            if location_id in map_by_id:
+                append_unique_list(
+                    map_by_id[location_id],
+                    "relatedCharacters",
+                    character["id"],
+                    f"地图 {location_id} relatedCharacters 补充角色：{character['id']}",
+                )
+            else:
+                result.problems.append(f"角色 {character['id']} 的 location 缺失：{location_id}")
         for knowledge_id in character.get("knows", []):
             if knowledge_id in entry_by_id:
                 append_unique_list(
@@ -129,6 +145,70 @@ def validate_workspace(data, parse_int_func=parse_int):
             else:
                 result.problems.append(f"角色 {character['id']} 的 unknown 缺失：{knowledge_id}")
     return result
+
+
+def validate_workspace_for_save(data, rules_data=None):
+    rules_data = rules_data or {}
+    entry_by_id = {x.get("id"): x for x in data.get("entries", []) if x.get("id")}
+    character_by_id = {x.get("id"): x for x in data.get("characters", []) if x.get("id")}
+    map_by_id = {x.get("id"): x for x in data.get("maps", []) if x.get("id")}
+    rule_by_id = {x.get("id"): x for x in rules_data.get("rules", []) if x.get("id")}
+    all_ids = set(entry_by_id) | set(character_by_id) | set(map_by_id) | set(rule_by_id)
+    result = ValidationResult()
+
+    def missing(owner, field, ref_id):
+        if ref_id:
+            result.problems.append(f"{owner} 的 {field} 引用了不存在的 ID：{ref_id}")
+
+    for entry in data.get("entries", []):
+        entry_id = entry.get("id", "<missing id>")
+        parent_id = entry.get("parent", "")
+        if parent_id and parent_id not in entry_by_id:
+            missing(f"知识条目 {entry_id}", "parent", parent_id)
+        for related_id in entry.get("related", []):
+            if related_id not in all_ids:
+                missing(f"知识条目 {entry_id}", "related", related_id)
+
+    for item in data.get("maps", []):
+        map_id = item.get("id", "<missing id>")
+        parent_id = item.get("parent", "")
+        if parent_id and parent_id not in map_by_id:
+            missing(f"地图 {map_id}", "parent", parent_id)
+        for related_id in item.get("relatedCharacters", []):
+            if related_id not in character_by_id:
+                missing(f"地图 {map_id}", "relatedCharacters", related_id)
+
+    for character in data.get("characters", []):
+        character_id = character.get("id", "<missing id>")
+        location_id = character.get("location", "")
+        if location_id and location_id not in map_by_id:
+            missing(f"角色 {character_id}", "location", location_id)
+        for knowledge_id in character.get("knows", []):
+            if knowledge_id not in entry_by_id:
+                missing(f"角色 {character_id}", "knows", knowledge_id)
+        for knowledge_id in character.get("unknown", []):
+            if knowledge_id not in entry_by_id:
+                missing(f"角色 {character_id}", "unknown", knowledge_id)
+        dnd = character.get("dnd3r", {})
+        race_id = dnd.get("race", "")
+        if race_id and race_id not in rule_by_id:
+            missing(f"角色 {character_id}", "dnd3r.race", race_id)
+        for field in ["classes", "feats", "spells", "items"]:
+            for raw_value in dnd.get(field, []):
+                ref_id = str(raw_value).split()[0] if raw_value else ""
+                if ref_id and ref_id not in rule_by_id:
+                    missing(f"角色 {character_id}", f"dnd3r.{field}", ref_id)
+    return result
+
+
+def build_save_validation_report(result):
+    shown_problems = result.problems[:30]
+    omitted = max(0, len(result.problems) - len(shown_problems))
+    report = ["保存已取消。请先修正以下引用问题：", ""]
+    report.extend(f"- {x}" for x in shown_problems)
+    if omitted:
+        report.append(f"... 省略 {omitted} 条问题")
+    return "保存前校验失败", "\n".join(report)
 
 
 def build_validation_report(result, saved_files):

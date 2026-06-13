@@ -185,6 +185,8 @@ class EntryUIMixin:
         entry_id = self.sync_entry_form()
         if not entry_id:
             return
+        if not self.validate_before_save():
+            return
         self.save_data()
         self.refresh_entries()
         self.show_save_success(entry_id)

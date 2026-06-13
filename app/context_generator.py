@@ -1,6 +1,7 @@
 import json
 
 from app.constants import CORE_CHARACTER_KEYS
+from app.money import format_money_summary
 
 
 def build_character_context(character, entries, build_3r_tasks):
@@ -87,6 +88,10 @@ def format_3r_context(data, build_3r_tasks):
     ]
     parts = ["## 3R 规则栏位"]
     has_content = False
+    if data.get("wealth"):
+        has_content = True
+        parts.append("### 财产")
+        parts.append(f"- {format_money_summary(data.get('wealth', 0))}")
     for key, label in labels:
         values = data.get(key, [])
         if isinstance(values, str):

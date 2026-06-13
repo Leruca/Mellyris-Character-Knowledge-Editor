@@ -96,6 +96,7 @@ class CharacterUIMixin:
             "name": tk.StringVar(),
             "category": tk.StringVar(),
             "level": tk.StringVar(value="1"),
+            "location": tk.StringVar(),
             "age": tk.StringVar(),
             "gender": tk.StringVar(),
             "species": tk.StringVar(),
@@ -105,6 +106,7 @@ class CharacterUIMixin:
             ("名称", "name"),
             ("分类路径", "category"),
             ("重要程度 1-5", "level"),
+            ("所在位置", "location"),
             ("年龄", "age"),
             ("性别", "gender"),
             ("种族", "species"),
@@ -119,6 +121,17 @@ class CharacterUIMixin:
             widget.bind("<MouseWheel>", scroll_outer)
             self.character_widgets[key] = widget
         self.bind_category_autocomplete(self.character_widgets["category"])
+        self.bind_reference_entry(self.character_widgets["location"], lambda: [x["id"] for x in self.data.get("maps", [])])
+        ttk.Button(
+            form,
+            text="选择",
+            command=lambda: self.select_entry_references(
+                "选择所在位置",
+                self.character_vars["location"],
+                kinds={"maps"},
+                multi=False,
+            ),
+        ).grid(row=4, column=2, sticky="w", padx=(4, 0), pady=2)
 
         current_row = len(labels)
         species_separator = ttk.Separator(form, orient="horizontal")
@@ -186,6 +199,7 @@ class CharacterUIMixin:
         self.character_dnd_collapsed = tk.BooleanVar(value=False)
         self.character_dnd_texts = {}
         self.character_dnd_stat_vars = {}
+        self.character_dnd_wealth_vars = {}
 
         self.character_dnd_toggle_button = ttk.Button(panel, text="隐藏 DND 面板", command=self.toggle_character_dnd_panel)
         self.character_dnd_toggle_button.grid(row=0, column=0, sticky="ew", pady=(0, 6))
@@ -295,8 +309,15 @@ class CharacterUIMixin:
                 rule_types={"spells"},
             ),
         ).grid(row=8, column=1, sticky="nw", padx=(4, 0))
-        ttk.Label(self.character_dnd_body, text="物品引用 ID（每行一个）").grid(row=9, column=0, sticky="w", pady=(4, 1))
-        self.character_dnd_texts["items"] = self.create_small_text(self.character_dnd_body, 10, 4)
+
+        wealth_frame = ttk.LabelFrame(self.character_dnd_body, text="财产")
+        wealth_frame.grid(row=9, column=0, sticky="ew", pady=(8, 6))
+        wealth_frame.columnconfigure(0, weight=1)
+        wealth_fields, self.character_dnd_wealth_vars = self.create_money_fields(wealth_frame, rows=3)
+        wealth_fields.grid(row=0, column=0, sticky="ew")
+
+        ttk.Label(self.character_dnd_body, text="物品引用 ID（每行一个）").grid(row=10, column=0, sticky="w", pady=(4, 1))
+        self.character_dnd_texts["items"] = self.create_small_text(self.character_dnd_body, 11, 4)
         ttk.Button(
             self.character_dnd_body,
             text="选择物品",
@@ -309,12 +330,12 @@ class CharacterUIMixin:
                 per_item_label="数量",
                 default_value="1",
             ),
-        ).grid(row=10, column=1, sticky="nw", padx=(4, 0))
+        ).grid(row=11, column=1, sticky="nw", padx=(4, 0))
 
         self.character_dnd_preview = tk.Text(self.character_dnd_body, wrap="word", height=8)
-        self.character_dnd_preview.grid(row=11, column=0, sticky="nsew", pady=(8, 4))
+        self.character_dnd_preview.grid(row=12, column=0, sticky="nsew", pady=(8, 4))
         buttons = ttk.Frame(self.character_dnd_body)
-        buttons.grid(row=12, column=0, sticky="ew")
+        buttons.grid(row=13, column=0, sticky="ew")
         ttk.Button(buttons, text="刷新引用预览", command=self.refresh_character_dnd_preview).pack(side="left", padx=2)
         bind_dnd_mousewheel(self.character_dnd_body)
 
@@ -347,6 +368,7 @@ class CharacterUIMixin:
         stats = data.get("stats", {})
         for key, var in self.character_dnd_stat_vars.items():
             var.set(str(stats.get(key, "10")))
+        self.set_money_fields(self.character_dnd_wealth_vars, data.get("wealth", 0))
         self.character_dnd_race_var.set(data.get("race", ""))
         for key, text in self.character_dnd_texts.items():
             text.delete("1.0", "end")
@@ -363,6 +385,7 @@ class CharacterUIMixin:
             return self.empty_3r_data()
         data = {
             "stats": {key: self.parse_int(var.get(), 10) for key, var in self.character_dnd_stat_vars.items()},
+            "wealth": self.read_money_fields(self.character_dnd_wealth_vars),
             "race": self.character_dnd_race_var.get().strip(),
         }
         for key, text in self.character_dnd_texts.items():
@@ -418,6 +441,7 @@ class CharacterUIMixin:
         self.character_vars["name"].set(ch.get("name", ""))
         self.character_vars["category"].set(ch.get("category", ""))
         self.character_vars["level"].set(str(ch.get("level", 1)))
+        self.character_vars["location"].set(ch.get("location", ""))
         self.character_vars["age"].set(ch.get("age", ""))
         self.character_vars["gender"].set(ch.get("gender", ""))
         self.character_vars["species"].set(ch.get("species", ""))
@@ -449,6 +473,7 @@ class CharacterUIMixin:
             "name": name,
             "category": category or "未分类",
             "level": 1,
+            "location": "",
             "age": "",
             "gender": "",
             "species": "",
@@ -504,12 +529,14 @@ class CharacterUIMixin:
         for key in CORE_CHARACTER_KEYS:
             extra.pop(key, None)
         existing.pop("parent", None)
+        old_location = existing.get("location", "")
         existing.update(
             {
                 "id": character_id,
                 "name": self.character_vars["name"].get().strip() or character_id,
                 "category": self.character_vars["category"].get().strip() or "未分类",
                 "level": level,
+                "location": self.character_vars["location"].get().strip(),
                 "age": self.character_vars["age"].get().strip(),
                 "gender": self.character_vars["gender"].get().strip(),
                 "species": self.character_vars["species"].get().strip(),
@@ -524,6 +551,7 @@ class CharacterUIMixin:
                 "dnd3r": self.read_character_dnd_panel(),
             }
         )
+        self.sync_character_location_link(character_id, old_location, existing.get("location", ""))
         existing.update(extra)
         self.selected_character_id = character_id
         return character_id
@@ -531,6 +559,8 @@ class CharacterUIMixin:
     def save_character_form(self):
         character_id = self.sync_character_form()
         if not character_id:
+            return
+        if not self.validate_before_save():
             return
         self.save_data()
         self.refresh_characters()

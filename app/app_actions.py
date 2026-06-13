@@ -2,7 +2,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox
 
 from app.constants import RULES_DIR
-from app.validators import build_validation_report, validate_workspace
+from app.validators import build_save_validation_report, build_validation_report, validate_workspace, validate_workspace_for_save
 
 
 class AppActionsMixin:
@@ -69,6 +69,8 @@ class AppActionsMixin:
     def save_current(self):
         if not self.sync_current_form():
             return
+        if not self.validate_before_save():
+            return
         try:
             saved_files = self.save_workspace(only_changed=True)
         except Exception as exc:
@@ -90,6 +92,10 @@ class AppActionsMixin:
         path = filedialog.askdirectory(title="另存到知识库文件夹")
         if not path:
             return
+        if not self.sync_current_form():
+            return
+        if not self.validate_before_save():
+            return
         base_path = Path(path)
         old_data_path = self.data_path
         old_rules_path = self.rules_path
@@ -105,6 +111,15 @@ class AppActionsMixin:
         self.clear_history()
         self.refresh_all()
         self.show_save_all_success(saved_files)
+
+    def validate_before_save(self):
+        result = validate_workspace_for_save(self.data, self.rules_data)
+        if not result.problems:
+            return True
+        title, message = build_save_validation_report(result)
+        messagebox.showwarning(title, message)
+        self.status_var.set(f"保存前校验失败：{len(result.problems)} 个引用问题")
+        return False
 
     def validate_refs(self):
         if not self.sync_current_form():

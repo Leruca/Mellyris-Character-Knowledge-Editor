@@ -32,7 +32,7 @@ class OutputUIMixin:
         self.create_3r_panel(tab)
 
     def create_3r_panel(self, parent):
-        panel = ttk.LabelFrame(parent, text="3R 任务卡")
+        panel = ttk.LabelFrame(parent, text="3R 人物卡")
         panel.grid(row=1, column=1, sticky="nsew", padx=(8, 0))
         panel.columnconfigure(0, weight=1)
         panel.rowconfigure(9, weight=1)
@@ -57,7 +57,7 @@ class OutputUIMixin:
             text.configure(yscrollcommand=scroll.set)
             self.dnd3r_texts[key] = text
             row += 1
-        ttk.Button(panel, text="重新计算任务卡", command=self.refresh_3r_task_card).grid(row=row, column=0, sticky="ew", pady=(8, 4))
+        ttk.Button(panel, text="重新计算人物卡", command=self.refresh_3r_task_card).grid(row=row, column=0, sticky="ew", pady=(8, 4))
         row += 1
         self.dnd3r_task_text = tk.Text(panel, wrap="word", height=10)
         self.dnd3r_task_text.grid(row=row, column=0, sticky="nsew")
@@ -82,10 +82,16 @@ class OutputUIMixin:
         self.refresh_3r_task_card()
 
     def read_3r_panel(self):
-        return {
+        data = {
             key: [x.strip() for x in text.get("1.0", "end").splitlines() if x.strip()]
             for key, text in self.dnd3r_texts.items()
         }
+        ch = self.get_character(self.current_output_character_id())
+        if ch:
+            data["wealth"] = ch.get("dnd3r", {}).get("wealth", 0)
+            data["race"] = ch.get("dnd3r", {}).get("race", "")
+            data["stats"] = ch.get("dnd3r", {}).get("stats", {})
+        return data
 
     def empty_3r_data(self):
         return empty_3r_data()
@@ -110,7 +116,7 @@ class OutputUIMixin:
         self.dnd3r_task_text.insert("1.0", "\n".join(tasks))
 
     def build_3r_tasks(self, data):
-        return build_3r_tasks(data)
+        return build_3r_tasks(data, self.get_rule)
 
     def generate_context(self):
         raw = self.output_character_var.get()

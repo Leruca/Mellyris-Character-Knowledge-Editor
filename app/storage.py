@@ -3,7 +3,6 @@ import re
 
 from app.constants import (
     CHARACTER_DIR_NAME,
-    CATEGORY_ORDER_FILE,
     DATA_DIR,
     ENTRY_DIR_NAME,
     LEGACY_DATA_FILE,
@@ -43,33 +42,6 @@ class StorageMixin:
             data = default_data()
             self.save_data(path, data)
         return data
-
-    def load_category_order(self, data_path=None, rules_path=None):
-        order = {}
-        for scope, base_path in [("data", data_path or self.data_path), ("rules", rules_path or self.rules_path)]:
-            path = base_path / CATEGORY_ORDER_FILE
-            if path.exists():
-                loaded = self.load_json_file(path)
-                if isinstance(loaded, dict):
-                    order.update(loaded)
-        return order
-
-    def save_category_order(self):
-        if not hasattr(self, "category_order"):
-            return []
-        saved = []
-        for scope, base_path in [("data", self.data_path), ("rules", self.rules_path)]:
-            scoped = {k: v for k, v in self.category_order.items() if k.startswith(scope + ":")}
-            if not scoped:
-                continue
-            path = base_path / CATEGORY_ORDER_FILE
-            text = json.dumps(scoped, ensure_ascii=False, indent=2)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            if path.exists() and path.read_text(encoding="utf-8-sig") == text:
-                continue
-            path.write_text(text, encoding="utf-8")
-            saved.append(path)
-        return saved
 
     def load_json_file(self, path):
         try:
@@ -145,7 +117,6 @@ class StorageMixin:
         saved = []
         saved.extend(self.save_data(data_path or self.data_path, self.data, only_changed=only_changed))
         saved.extend(self.save_rules(rules_path or self.rules_path, self.rules_data, only_changed=only_changed))
-        saved.extend(self.save_category_order())
         return saved
 
     def save_items(self, folder, items, only_changed=False):

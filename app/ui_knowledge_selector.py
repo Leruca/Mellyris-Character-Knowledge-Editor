@@ -76,6 +76,13 @@ class KnowledgeSelectorMixin:
             rule_type = item.get("type", "")
             return RULE_TYPES.get(rule_type, {}).get("label", "规则")
 
+        def is_map_tree_mode(candidates):
+            return (
+                not per_item_label
+                and candidates
+                and all(item.get("id", "").startswith("map.") for item in candidates)
+            )
+
         def refresh_list(*_args):
             query = search_var.get().strip().lower()
             open_state = self.capture_tree_open_state(tree)
@@ -103,6 +110,10 @@ class KnowledgeSelectorMixin:
                 return parent
 
             candidates = candidates_func()
+            if is_map_tree_mode(candidates):
+                self.populate_reference_map_tree(tree, candidates, query, selected_ids)
+                self.restore_tree_open_state(tree, open_state)
+                return
             candidates = sorted(candidates, key=lambda x: (item_group(x), item_category(x), item_label(x), x.get("id", "")))
             for item in candidates:
                 blob = json.dumps(item, ensure_ascii=False).lower()
@@ -222,6 +233,57 @@ class KnowledgeSelectorMixin:
         search_var.trace_add("write", refresh_list)
         refresh_list()
         search_entry.focus_set()
+
+    def populate_reference_map_tree(self, tree, maps, query, selected_ids):
+        map_by_id = {item.get("id"): item for item in maps if item.get("id")}
+        visible = []
+        for item in maps:
+            blob = json.dumps(item, ensure_ascii=False).lower()
+            if query and query not in blob:
+                continue
+            visible.append(item)
+        visible_ids = {item["id"] for item in visible}
+        ancestor_ids = set()
+        for item in visible:
+            parent_id = item.get("parent", "")
+            while parent_id and parent_id in map_by_id and parent_id not in ancestor_ids:
+                ancestor_ids.add(parent_id)
+                parent_id = map_by_id[parent_id].get("parent", "")
+        display_ids = visible_ids | ancestor_ids
+        children = {}
+        roots = []
+        for item_id in display_ids:
+            item = map_by_id.get(item_id)
+            if not item:
+                continue
+            parent_id = item.get("parent", "")
+            if parent_id and parent_id in display_ids:
+                children.setdefault(parent_id, []).append(item)
+            else:
+                roots.append(item)
+
+        def sort_key(item):
+            return (self.display_level(item), item.get("name", item.get("id", "")))
+
+        def insert_item(item, parent_node=""):
+            item_id = item["id"]
+            checked = item_id in selected_ids
+            mark = "✓" if checked else "☐"
+            level = self.effective_level(item, map_by_id)
+            tree.insert(
+                parent_node,
+                "end",
+                iid=item_id,
+                text=f"{mark} M{level} {item.get('name', item_id)}",
+                values=(item_id, item.get("parent", "")),
+                open=True,
+                tags=("selector_checked" if checked else "selector_unchecked",),
+            )
+            for child in sorted(children.get(item_id, []), key=sort_key):
+                insert_item(child, item_id)
+
+        for item in sorted(roots, key=sort_key):
+            insert_item(item)
 
     def reference_candidates(self, kinds=None, rule_types=None):
         kinds = set(kinds or [])

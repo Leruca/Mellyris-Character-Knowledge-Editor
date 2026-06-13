@@ -25,6 +25,14 @@ def copper_from_coin_parts(parts):
     return total
 
 
+def format_money_summary(value):
+    parts = coin_parts_from_copper(value)
+    return (
+        f"{parts['pp']}铂金币{parts['gp']}金币{parts['sp']}银币{parts['cp']}铜币"
+        f"（折合{parts['copper']}铜币）"
+    )
+
+
 def parse_weight_value(value):
     text = str(value or "").strip()
     if not text:

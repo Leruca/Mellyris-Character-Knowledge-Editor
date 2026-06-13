@@ -78,6 +78,7 @@ CORE_CHARACTER_KEYS = {
     "name",
     "category",
     "level",
+    "location",
     "parent",
     "age",
     "gender",

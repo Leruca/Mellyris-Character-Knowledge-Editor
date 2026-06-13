@@ -2,6 +2,8 @@ import json
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from app.money import coin_parts_from_copper, copper_from_coin_parts
+from app.order_logic import assign_item_orders, move_value, sort_order_value
 from app.text_utils import common_prefix
 from app.tree_logic import (
     affected_by_category_prefix,
@@ -14,6 +16,79 @@ from app.tree_logic import (
 
 
 class CommonUIMixin:
+    def create_money_fields(self, parent, vars_by_coin=None, rows=1):
+        frame = ttk.Frame(parent)
+        vars_by_coin = vars_by_coin or {
+            "pp": tk.StringVar(value="0"),
+            "gp": tk.StringVar(value="0"),
+            "sp": tk.StringVar(value="0"),
+            "cp": tk.StringVar(value="0"),
+            "copper": tk.StringVar(value="0"),
+        }
+        validate_cmd = (self.register(self.validate_integer_input), "%P")
+        labels = [("pp", "铂金币"), ("gp", "金币"), ("sp", "银币"), ("cp", "铜币"), ("copper", "铜币总值")]
+        if rows == 3:
+            layout = [
+                [("pp", "铂金币"), ("gp", "金币")],
+                [("sp", "银币"), ("cp", "铜币")],
+                [("copper", "铜币总值")],
+            ]
+        else:
+            layout = [labels]
+        max_widgets = max(len(row) for row in layout)
+        for col in range(max_widgets * 2):
+            frame.columnconfigure(col, weight=1 if col % 2 == 1 else 0)
+        for row_index, row_items in enumerate(layout):
+            for index, (coin_key, coin_label) in enumerate(row_items):
+                ttk.Label(frame, text=coin_label).grid(row=row_index, column=index * 2, sticky="w", padx=(0, 2), pady=1)
+                entry = ttk.Entry(
+                    frame,
+                    textvariable=vars_by_coin[coin_key],
+                    width=8,
+                    validate="key",
+                    validatecommand=validate_cmd,
+                )
+                entry.grid(row=row_index, column=index * 2 + 1, sticky="ew", padx=(0, 6), pady=1)
+        self.bind_money_fields(vars_by_coin)
+        return frame, vars_by_coin
+
+    def validate_integer_input(self, value):
+        return value == "" or value.isdigit()
+
+    def bind_money_fields(self, vars_by_coin):
+        syncing = {"active": False}
+
+        def set_var(key, value):
+            vars_by_coin[key].set(str(value))
+
+        def update_total(*_args):
+            if syncing["active"]:
+                return
+            syncing["active"] = True
+            set_var("copper", copper_from_coin_parts(vars_by_coin))
+            syncing["active"] = False
+
+        def update_parts(*_args):
+            if syncing["active"]:
+                return
+            syncing["active"] = True
+            parts = coin_parts_from_copper(vars_by_coin["copper"].get())
+            for key in ["pp", "gp", "sp", "cp"]:
+                set_var(key, parts[key])
+            syncing["active"] = False
+
+        for key in ["pp", "gp", "sp", "cp"]:
+            vars_by_coin[key].trace_add("write", update_total)
+        vars_by_coin["copper"].trace_add("write", update_parts)
+
+    def set_money_fields(self, vars_by_coin, value):
+        parts = coin_parts_from_copper(value)
+        for coin_key, coin_value in parts.items():
+            vars_by_coin[coin_key].set(str(coin_value))
+
+    def read_money_fields(self, vars_by_coin):
+        return copper_from_coin_parts(vars_by_coin)
+
     def create_small_text(self, parent, row, height):
         frame = ttk.Frame(parent)
         frame.grid(row=row, column=0, sticky="ew")
@@ -48,7 +123,7 @@ class CommonUIMixin:
                 roots.append(row)
 
         def sort_key(item):
-            return (self.effective_level(item, row_by_id), item.get("title", item.get("name", item.get("id"))))
+            return (sort_order_value(item), self.effective_level(item, row_by_id), item.get("title", item.get("name", item.get("id"))))
 
         def insert_row(row, parent_node):
             prefix = "R" if row["id"].startswith("character.") else ("M" if row["id"].startswith("map.") else "L")
@@ -59,7 +134,23 @@ class CommonUIMixin:
             for child in sorted(children.get(row["id"], []), key=sort_key):
                 insert_row(child, node)
 
-        for row in sorted(roots, key=lambda x: (x.get("category", ""), sort_key(x))):
+        sorted_roots = sorted(
+            roots,
+            key=lambda x: (
+                x.get("category", ""),
+                sort_key(x),
+            ),
+        )
+        if use_categories:
+            for path in sorted(self.category_paths_for_rows(visible)):
+                parent = ""
+                current = ""
+                for part in [p for p in path.split("/") if p]:
+                    current = f"{current}/{part}" if current else part
+                    if current not in nodes:
+                        nodes[current] = tree.insert(parent, "end", text=f"▸ {part}", open=True, values=("category", current), tags=("category",))
+                    parent = nodes[current]
+        for row in sorted_roots:
             parts = [p for p in row.get("category", "未分类").split("/") if p] if use_categories else []
             parent = ""
             path = ""
@@ -119,6 +210,18 @@ class CommonUIMixin:
         tree.tag_configure("character_item", foreground="#7A3E9D")
         tree.tag_configure("map_item", foreground="#38761D")
         tree.tag_configure("drop_target", background="#D9EAF7")
+        tree.tag_configure("drop_before")
+        tree.tag_configure("drop_inside", background="#D9EAF7")
+        tree.tag_configure("drop_after")
+
+    def category_paths_for_rows(self, rows):
+        paths = set()
+        for row in rows:
+            category = row.get("category", "")
+            parts = [p for p in category.split("/") if p]
+            for index in range(1, len(parts) + 1):
+                paths.add("/".join(parts[:index]))
+        return paths
 
     def bind_tree_tools(self, tree, kind):
         tree.bind("<Button-3>", lambda event, t=tree, k=kind: self.show_tree_menu(event, t, k))
@@ -145,6 +248,9 @@ class CommonUIMixin:
             child_label = "新建子地图" if kind == "map" else "添加子条目"
             sibling_label = "新建同级地图" if kind == "map" else "添加同级条目/角色"
             delete_label = "删除地图" if kind == "map" else "删除条目/角色"
+            menu.add_command(label="上移", command=lambda: self.move_item_order(tree, node, kind, -1))
+            menu.add_command(label="下移", command=lambda: self.move_item_order(tree, node, kind, 1))
+            menu.add_separator()
             menu.add_command(label=rename_label, command=lambda: self.rename_item(node, kind))
             if kind in ("entry", "map"):
                 menu.add_command(label=child_label, command=lambda: self.add_child_item(node, kind))
@@ -164,6 +270,14 @@ class CommonUIMixin:
         if self.lookup_id(node):
             return "item"
         return "category"
+
+    def is_path_entry(self, item):
+        return bool(item) and (item.get("type") == "path" or item.get("id", "").startswith("path."))
+
+    def tree_item_is_path_entry(self, tree, node, kind):
+        if kind != "entry" or self.tree_node_type(tree, node) != "item":
+            return False
+        return self.is_path_entry(self.lookup_id(node))
 
     def tree_category_path(self, tree, node):
         if not node:
@@ -294,6 +408,32 @@ class CommonUIMixin:
         else:
             self.create_character()
 
+    def item_sibling_group(self, item, kind):
+        if kind in ("entry", "map"):
+            return item.get("parent", "")
+        return item.get("category", "")
+
+    def move_item_order(self, tree, item_id, kind, direction):
+        item = self.lookup_id(item_id)
+        if not item:
+            return
+        group = self.item_sibling_group(item, kind)
+        siblings = [
+            row for row in self.rows_for_kind(kind)
+            if self.item_sibling_group(row, kind) == group
+        ]
+        siblings = sorted(siblings, key=lambda x: (sort_order_value(x), self.display_level(x), x.get("title", x.get("name", x.get("id")))))
+        ids = [row["id"] for row in siblings]
+        moved_ids = move_value(ids, item_id, direction)
+        by_id = {row["id"]: row for row in siblings}
+        assign_item_orders([by_id[x] for x in moved_ids])
+        self.save_data()
+        self.refresh_for_kind(kind)
+        if tree.exists(item_id):
+            tree.selection_set(item_id)
+            tree.see(item_id)
+        self.status_var.set(f"已调整顺序：{item.get('title', item.get('name', item_id))}")
+
     def delete_item_by_id(self, item_id, kind):
         item = self.lookup_id(item_id)
         if not item:
@@ -342,20 +482,56 @@ class CommonUIMixin:
         if not self.drag_info or self.drag_info.get("tree") is not tree:
             return
         target = tree.identify_row(event.y)
-        self.set_drag_target(tree, target)
+        zone = self.valid_drop_zone(tree, self.drag_info.get("nodes", []), target, kind, event.y)
+        self.drag_info["drop_zone"] = zone
+        self.set_drag_target(tree, target, zone)
 
-    def set_drag_target(self, tree, target):
+    def drop_zone(self, tree, target, y):
+        if not target:
+            return None
+        bbox = tree.bbox(target)
+        if not bbox:
+            return "inside"
+        top = bbox[1]
+        height = max(1, bbox[3])
+        offset = y - top
+        if offset < height * 0.28:
+            return "before"
+        if offset > height * 0.72:
+            return "after"
+        return "inside"
+
+    def set_drag_target(self, tree, target, zone="inside"):
         if self.drag_target and tree.exists(self.drag_target):
-            tags = tuple(t for t in tree.item(self.drag_target, "tags") if t != "drop_target")
+            tags = tuple(t for t in tree.item(self.drag_target, "tags") if t not in {"drop_target", "drop_before", "drop_inside", "drop_after"})
             tree.item(self.drag_target, tags=tags)
+        self.hide_drop_indicator()
         self.drag_target = target
-        if target and tree.exists(target):
+        if target and tree.exists(target) and zone:
             tags = tuple(tree.item(target, "tags"))
-            if "drop_target" not in tags:
-                tree.item(target, tags=tags + ("drop_target",))
+            tag = {"before": "drop_before", "inside": "drop_inside", "after": "drop_after"}.get(zone, "drop_inside")
+            if tag not in tags:
+                tree.item(target, tags=tags + (tag,))
+            if zone in {"before", "after"}:
+                self.show_drop_indicator(tree, target, zone)
 
     def clear_drag_target(self, tree):
         self.set_drag_target(tree, None)
+
+    def show_drop_indicator(self, tree, target, zone):
+        bbox = tree.bbox(target)
+        if not bbox:
+            return
+        if getattr(self, "drop_indicator", None) is None or self.drop_indicator.master is not tree:
+            self.drop_indicator = tk.Frame(tree, background="#C88700", height=3)
+        y = bbox[1] if zone == "before" else bbox[1] + bbox[3] - 2
+        self.drop_indicator.place(x=0, y=y, width=tree.winfo_width(), height=3)
+        self.drop_indicator.lift()
+
+    def hide_drop_indicator(self):
+        indicator = getattr(self, "drop_indicator", None)
+        if indicator is not None:
+            indicator.place_forget()
 
     def finish_tree_drag(self, event, tree, kind):
         if not self.drag_info or self.drag_info.get("tree") is not tree:
@@ -363,6 +539,7 @@ class CommonUIMixin:
         source = self.drag_info["node"]
         sources = self.drag_info.get("nodes", [source])
         target = tree.identify_row(event.y)
+        zone = self.valid_drop_zone(tree, sources, target, kind, event.y) or self.drag_info.get("drop_zone")
         self.drag_info = None
         self.clear_drag_target(tree)
         if not source or not target or source == target:
@@ -372,6 +549,11 @@ class CommonUIMixin:
             return
         if target in sources:
             return
+        if not zone:
+            return
+        if zone in {"before", "after"}:
+            self.reorder_drop_nodes(tree, sources, target, kind, zone)
+            return
         source = sources[0]
         if len(sources) > 1:
             self.move_nodes(tree, sources, target, kind)
@@ -380,6 +562,76 @@ class CommonUIMixin:
             self.move_category(tree, source, target, kind)
         elif self.tree_node_type(tree, source) == "item":
             self.move_item(tree, source, target, kind)
+
+    def reorder_drop_nodes(self, tree, sources, target, kind, zone):
+        sources = self.normalize_drag_sources(tree, sources)
+        if not sources or not target:
+            return
+        target_type = self.tree_node_type(tree, target)
+        source_type = self.tree_node_type(tree, sources[0])
+        if any(self.tree_node_type(tree, node) != source_type for node in sources):
+            self.status_var.set("不能混合排序分类和条目")
+            return
+        if source_type == "item" and target_type == "item":
+            self.reorder_items(tree, sources, target, kind, zone)
+        else:
+            self.status_var.set("只有条目可以排序；分类目录不参与排序")
+
+    def reorder_items(self, tree, sources, target, kind, zone):
+        target_item = self.lookup_id(target)
+        source_items = [self.lookup_id(node) for node in sources]
+        if not target_item or any(item is None for item in source_items):
+            return
+        if kind == "entry":
+            target_is_path = self.is_path_entry(target_item)
+            if any(self.is_path_entry(item) != target_is_path for item in source_items):
+                self.status_var.set("路径和条目之间不能相互排序")
+                return
+        group = self.item_sibling_group(target_item, kind)
+        if any(self.item_sibling_group(item, kind) != group for item in source_items):
+            self.status_var.set("只能在同级条目之间排序")
+            return
+        siblings = [
+            row for row in self.rows_for_kind(kind)
+            if self.item_sibling_group(row, kind) == group
+        ]
+        siblings = sorted(siblings, key=lambda x: (sort_order_value(x), self.display_level(x), x.get("title", x.get("name", x.get("id")))))
+        source_ids = {item["id"] for item in source_items}
+        ordered_ids = [item["id"] for item in siblings if item["id"] not in source_ids]
+        if target not in ordered_ids:
+            return
+        insert_at = ordered_ids.index(target) + (1 if zone == "after" else 0)
+        ordered_ids[insert_at:insert_at] = [item["id"] for item in siblings if item["id"] in source_ids]
+        by_id = {item["id"]: item for item in siblings}
+        assign_item_orders([by_id[item_id] for item_id in ordered_ids])
+        self.save_data()
+        self.refresh_for_kind(kind)
+        for item_id in source_ids:
+            if tree.exists(item_id):
+                tree.selection_add(item_id)
+        self.status_var.set("已调整条目顺序")
+
+    def valid_drop_zone(self, tree, sources, target, kind, y):
+        zone = self.drop_zone(tree, target, y)
+        if not target or not zone:
+            return zone
+        if self.tree_node_type(tree, target) == "category":
+            return "inside"
+        sources = self.normalize_drag_sources(tree, sources)
+        if any(self.tree_node_type(tree, node) == "category" for node in sources):
+            return "inside"
+        if kind == "entry" and self.tree_node_type(tree, target) == "item":
+            source_path_flags = {
+                self.tree_item_is_path_entry(tree, node, kind)
+                for node in sources
+                if self.tree_node_type(tree, node) == "item"
+            }
+            if len(source_path_flags) == 1:
+                source_is_path = next(iter(source_path_flags))
+                target_is_path = self.tree_item_is_path_entry(tree, target, kind)
+                if source_is_path != target_is_path:
+                    return "inside" if target_is_path and not source_is_path else None
+        return zone
 
     def drag_source_nodes(self, tree, node):
         selected = [x for x in tree.selection() if tree.exists(x)]
@@ -501,6 +753,12 @@ class CommonUIMixin:
         target_item = self.lookup_id(target)
         if not target_item:
             return None
+        if kind == "entry":
+            source_is_path = self.is_path_entry(item)
+            target_is_path = self.is_path_entry(target_item)
+            if source_is_path and not target_is_path:
+                self.status_var.set("路径不能挂载到普通条目下")
+                return None
         if kind == "entry" and self.parented_item_is_descendant_or_self(target, source, "entries"):
             self.status_var.set("不能把知识条目挂载到自己或自己的子条目下")
             return None

@@ -1,6 +1,8 @@
 import re
 import random
 
+from app.money import format_money_summary
+
 
 STAT_LABELS = {"str": "力量", "dex": "敏捷", "con": "体质", "int": "智力", "wis": "感知", "cha": "魅力"}
 
@@ -28,6 +30,54 @@ def parse_count_line(line):
     if len(parts) >= 2 and parts[-1].isdigit():
         return " ".join(parts[:-1]), int(parts[-1])
     return parts[0], 1
+
+
+def calculate_wealth_summary(data, get_rule):
+    coin_total = parse_int(data.get("wealth", 0), 0)
+    item_total = 0
+    priced_items = []
+    unpriced_items = []
+    for item_line in data.get("items", []) or []:
+        rule_id, count = parse_count_line(str(item_line))
+        rule = get_rule(rule_id) if rule_id else None
+        if not rule:
+            unpriced_items.append((rule_id or str(item_line), count, "缺失引用"))
+            continue
+        price = parse_int(rule.get("price", ""), 0)
+        if price <= 0:
+            unpriced_items.append((rule_id, count, "未填写价格"))
+            continue
+        subtotal = price * count
+        item_total += subtotal
+        priced_items.append((rule_id, rule.get("name", rule_id), count, price, subtotal))
+    return {
+        "coins": coin_total,
+        "items": item_total,
+        "assets": coin_total + item_total,
+        "priced_items": priced_items,
+        "unpriced_items": unpriced_items,
+    }
+
+
+def build_wealth_lines(data, get_rule):
+    summary = calculate_wealth_summary(data, get_rule)
+    if not summary["coins"] and not summary["items"] and not summary["unpriced_items"]:
+        return []
+    lines = [
+        "## 财产",
+        f"- 总货币：{format_money_summary(summary['coins'])}",
+        f"- 总资产：{format_money_summary(summary['assets'])}",
+    ]
+    if summary["priced_items"]:
+        lines.append("- 物品价值：")
+        for _rule_id, name, count, price, subtotal in summary["priced_items"]:
+            lines.append(f"  - {name} x{count}：{format_money_summary(subtotal)}（单价{format_money_summary(price)}）")
+    if summary["unpriced_items"]:
+        lines.append("- 未计入资产的物品：")
+        for rule_id, count, reason in summary["unpriced_items"]:
+            lines.append(f"  - {rule_id} x{count}：{reason}")
+    lines.append("")
+    return lines
 
 
 def dnd_stat_labels():
@@ -148,8 +198,9 @@ def build_dnd_class_calculation(data, get_rule, randint=None):
 
 def build_dnd_preview(data, get_rule):
     lines = ["# DND 引用预览", ""]
-    has_content = any(data.get(key) for key in ["race", "classes", "feats", "spells", "items"])
+    has_content = any(data.get(key) for key in ["race", "classes", "feats", "spells", "items", "wealth"])
     lines.extend(build_dnd_stat_preview(data, get_rule))
+    lines.extend(build_wealth_lines(data, get_rule))
     sections = [("race", "种族"), ("classes", "职业"), ("feats", "专长"), ("spells", "魔法"), ("items", "物品")]
     for key, label in sections:
         values = data.get(key, [])
@@ -185,11 +236,15 @@ def build_dnd_preview(data, get_rule):
 
 
 def empty_3r_data():
-    return {"race": "", "classes": [], "feats": [], "spells": [], "items": []}
+    return {"race": "", "classes": [], "feats": [], "spells": [], "items": [], "wealth": 0}
 
 
-def build_3r_tasks(data):
-    tasks = ["# 3R 自动计算任务卡", ""]
+def build_3r_tasks(data, get_rule=None):
+    tasks = ["# 3R 自动计算人物卡", ""]
+    if get_rule:
+        tasks.extend(build_wealth_lines(data, get_rule))
+    elif data.get("wealth"):
+        tasks += ["## 财产", f"- 总货币：{format_money_summary(data.get('wealth', 0))}", f"- 总资产：{format_money_summary(data.get('wealth', 0))}", ""]
     if data.get("classes"):
         tasks += ["## 职业", *[f"- 确认职业等级与职业能力：{x}" for x in data["classes"]], ""]
     if data.get("feats"):
