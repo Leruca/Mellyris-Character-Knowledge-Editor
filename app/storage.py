@@ -7,12 +7,21 @@ from app.constants import (
     ENTRY_DIR_NAME,
     LEGACY_DATA_FILE,
     MAP_DIR_NAME,
+    RULES_DIR,
     RULE_TYPES,
 )
 from app.defaults import default_data, default_rules
 
 
 class StorageMixin:
+    def rules_path_for_data_path(self, data_path):
+        if data_path.suffix.lower() == ".json":
+            return data_path.parent / RULES_DIR
+        return data_path / RULES_DIR
+
+    def rules_dir_has_files(self, path):
+        return any((path / folder).glob("*.json") for folder in RULE_TYPES) if path.exists() else False
+
     def load_data(self, path):
         if path.exists() and path.is_dir():
             return self.load_data_dir(path)
@@ -57,13 +66,19 @@ class StorageMixin:
             raise ValueError(f"无法读取文件：\n{path}\n{exc}") from exc
 
     def load_rules(self, path):
+        legacy_path = RULES_DIR
+        load_path = path
+        has_rules = self.rules_dir_has_files(load_path)
+        has_legacy_rules = self.rules_dir_has_files(legacy_path)
+        if not has_rules and has_legacy_rules and legacy_path.resolve() != load_path.resolve():
+            load_path = legacy_path
         try:
             path.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             raise ValueError(f"无法创建或访问规则目录：\n{path}\n{exc}") from exc
         rules = []
         for folder in RULE_TYPES:
-            for item_path in sorted((path / folder).glob("*.json")):
+            for item_path in sorted((load_path / folder).glob("*.json")):
                 rules.append(self.load_json_file(item_path))
         if not rules:
             data = default_rules()

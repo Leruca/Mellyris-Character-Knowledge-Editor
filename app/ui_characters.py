@@ -433,6 +433,8 @@ class CharacterUIMixin:
             return
         ch = self.get_character(selected[0])
         if ch:
+            if not self.ensure_character_selection_can_change(ch["id"]):
+                return
             self.selected_character_id = ch["id"]
             self.load_character_form(ch)
 

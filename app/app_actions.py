@@ -1,7 +1,6 @@
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
-from app.constants import RULES_DIR
 from app.validators import build_save_validation_report, build_validation_report, validate_workspace, validate_workspace_for_save
 
 
@@ -55,7 +54,7 @@ class AppActionsMixin:
         old_rules_path = self.rules_path
         try:
             self.data_path = Path(path)
-            self.rules_path = self.data_path / RULES_DIR
+            self.rules_path = self.rules_path_for_data_path(self.data_path)
             self.data = self.load_data(self.data_path)
             self.rules_data = self.load_rules(self.rules_path)
         except Exception as exc:
@@ -101,7 +100,7 @@ class AppActionsMixin:
         old_rules_path = self.rules_path
         try:
             self.data_path = base_path
-            self.rules_path = base_path / RULES_DIR
+            self.rules_path = self.rules_path_for_data_path(base_path)
             saved_files = self.save_workspace(self.data_path, self.rules_path, only_changed=False)
         except Exception as exc:
             self.data_path = old_data_path

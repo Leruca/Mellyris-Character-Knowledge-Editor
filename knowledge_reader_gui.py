@@ -5,11 +5,11 @@ from app.app_actions import AppActionsMixin
 from app.constants import (
     APP_TITLE,
     DATA_DIR,
-    RULES_DIR,
 )
 from app.defaults import default_data, default_rules
 from app.core_model import CoreModelMixin
 from app.common_ui import CommonUIMixin
+from app.dirty_guard import DirtyGuardMixin
 from app.history import HistoryMixin
 from app.reference_ui import ReferenceUIMixin
 from app.storage import StorageMixin
@@ -32,6 +32,7 @@ class KnowledgeApp(
     KnowledgeSelectorMixin,
     ReferenceUIMixin,
     CommonUIMixin,
+    DirtyGuardMixin,
     CoreModelMixin,
     HistoryMixin,
     StorageMixin,
@@ -44,9 +45,9 @@ class KnowledgeApp(
         self.minsize(980, 620)
 
         self.data_path = DATA_DIR
-        self.rules_path = RULES_DIR
         try:
             self.data = self.load_data(self.data_path)
+            self.rules_path = self.rules_path_for_data_path(self.data_path)
             self.rules_data = self.load_rules(self.rules_path)
             startup_error = None
         except Exception as exc:
@@ -65,6 +66,7 @@ class KnowledgeApp(
         self.status_var = tk.StringVar(value="就绪")
 
         self.create_widgets()
+        self.bind_tab_dirty_guard()
         self.bind_history_shortcuts()
         self.refresh_all()
         if startup_error:
@@ -105,7 +107,7 @@ class KnowledgeApp(
         self.refresh_characters()
         self.refresh_maps()
         self.refresh_output_combo()
-        self.path_label.configure(text=f"知识库：{self.data_path.resolve()} | rules：{self.rules_path.resolve()}")
+        self.path_label.configure(text=f"知识库：{self.data_path.resolve()}")
 
 
 if __name__ == "__main__":

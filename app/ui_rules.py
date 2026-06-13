@@ -137,6 +137,8 @@ class RuleUIMixin:
             return
         rule = self.get_rule(rule_id)
         if rule:
+            if not self.ensure_rule_selection_can_change(rule_type, rule_id):
+                return
             self.selected_rule_ids[rule_type] = rule_id
             self.load_rule_form(rule_type, rule)
 
@@ -274,8 +276,6 @@ class RuleUIMixin:
             return
         nodes = self.rule_drag_source_nodes(rule_type, node)
         self.drag_info = {"tree": tree, "kind": "rule", "rule_type": rule_type, "node": node, "nodes": nodes}
-        if node in tree.selection() and len(tree.selection()) > 1:
-            return "break"
 
     def update_rule_drag(self, event, rule_type):
         tree = self.rule_trees[rule_type]

@@ -98,6 +98,8 @@ class MapUIMixin:
             return
         item = self.get_map(selected[0])
         if item:
+            if not self.ensure_map_selection_can_change(item["id"]):
+                return
             self.selected_map_id = item["id"]
             self.load_map_form(item)
 

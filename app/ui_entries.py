@@ -108,6 +108,8 @@ class EntryUIMixin:
             return
         entry = self.get_entry(selected[0])
         if entry:
+            if not self.ensure_entry_selection_can_change(entry["id"]):
+                return
             self.selected_entry_id = entry["id"]
             self.load_entry_form(entry)
 

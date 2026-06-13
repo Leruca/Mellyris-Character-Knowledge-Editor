@@ -135,15 +135,18 @@ Each rule type has a fixed JSON shape. Examples include item `price + descriptio
 
 The character editor has a separate DND reference column for linking a character to race, class, feat, spell, and item rule IDs.
 
-The rules reference library uses its own folder and does not mix with character knowledge:
+The rules reference library is stored inside the knowledge base folder:
 
 ```text
-rules/
+knowledge_base/
+  rules/
   races/
   classes/
   feats/
   spells/
   items/
 ```
+
+Old top-level `rules/` folders are still read as a compatibility fallback when `knowledge_base/rules/` has no rule files.
 
 At this stage the tab layout and fixed-field editors are provided first. Large-scale rule table import can be added later.

@@ -271,14 +271,6 @@ class CommonUIMixin:
             return "item"
         return "category"
 
-    def is_path_entry(self, item):
-        return bool(item) and (item.get("type") == "path" or item.get("id", "").startswith("path."))
-
-    def tree_item_is_path_entry(self, tree, node, kind):
-        if kind != "entry" or self.tree_node_type(tree, node) != "item":
-            return False
-        return self.is_path_entry(self.lookup_id(node))
-
     def tree_category_path(self, tree, node):
         if not node:
             return ""
@@ -475,8 +467,6 @@ class CommonUIMixin:
         if node:
             nodes = self.drag_source_nodes(tree, node)
             self.drag_info = {"tree": tree, "kind": kind, "node": node, "nodes": nodes}
-            if node in tree.selection() and len(tree.selection()) > 1:
-                return "break"
 
     def update_tree_drag(self, event, tree, kind):
         if not self.drag_info or self.drag_info.get("tree") is not tree:
@@ -582,11 +572,6 @@ class CommonUIMixin:
         source_items = [self.lookup_id(node) for node in sources]
         if not target_item or any(item is None for item in source_items):
             return
-        if kind == "entry":
-            target_is_path = self.is_path_entry(target_item)
-            if any(self.is_path_entry(item) != target_is_path for item in source_items):
-                self.status_var.set("路径和条目之间不能相互排序")
-                return
         group = self.item_sibling_group(target_item, kind)
         if any(self.item_sibling_group(item, kind) != group for item in source_items):
             self.status_var.set("只能在同级条目之间排序")
@@ -620,17 +605,6 @@ class CommonUIMixin:
         sources = self.normalize_drag_sources(tree, sources)
         if any(self.tree_node_type(tree, node) == "category" for node in sources):
             return "inside"
-        if kind == "entry" and self.tree_node_type(tree, target) == "item":
-            source_path_flags = {
-                self.tree_item_is_path_entry(tree, node, kind)
-                for node in sources
-                if self.tree_node_type(tree, node) == "item"
-            }
-            if len(source_path_flags) == 1:
-                source_is_path = next(iter(source_path_flags))
-                target_is_path = self.tree_item_is_path_entry(tree, target, kind)
-                if source_is_path != target_is_path:
-                    return "inside" if target_is_path and not source_is_path else None
         return zone
 
     def drag_source_nodes(self, tree, node):
@@ -753,12 +727,6 @@ class CommonUIMixin:
         target_item = self.lookup_id(target)
         if not target_item:
             return None
-        if kind == "entry":
-            source_is_path = self.is_path_entry(item)
-            target_is_path = self.is_path_entry(target_item)
-            if source_is_path and not target_is_path:
-                self.status_var.set("路径不能挂载到普通条目下")
-                return None
         if kind == "entry" and self.parented_item_is_descendant_or_self(target, source, "entries"):
             self.status_var.set("不能把知识条目挂载到自己或自己的子条目下")
             return None
