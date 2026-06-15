@@ -27,6 +27,37 @@ from app.dnd_rules import (
 from app.money import format_money_summary
 
 
+def roll_character_hp(data, get_rule, randint=None):
+    randint = randint or random.randint
+    final_stats, _adjustments, _details, _unresolved, _race = dnd_final_stats(data, get_rule)
+    con_mod = stat_modifier(final_stats.get("con", 10))
+    total = 0
+    parts = []
+    missing = []
+    for class_line in data.get("classes", []) or []:
+        rule_id, level = parse_class_line(class_line)
+        rule = get_rule(rule_id)
+        if not rule:
+            missing.append(rule_id or class_line)
+            continue
+        hit_die = class_hit_die(rule)
+        rolls = [randint(1, hit_die) if hit_die else 0 for _ in range(level)]
+        subtotal = sum(rolls) + con_mod * level
+        total += subtotal
+        parts.append(
+            {
+                "rule_id": rule_id,
+                "name": rule.get("name", rule_id),
+                "level": level,
+                "hit_die": hit_die,
+                "rolls": rolls,
+                "con_mod": con_mod,
+                "subtotal": subtotal,
+            }
+        )
+    return {"hp": max(1, total), "parts": parts, "missing": missing}
+
+
 def parse_class_line(line):
     parts = str(line or "").split()
     if not parts:
@@ -214,6 +245,38 @@ def calculate_weapon_attacks(data, get_rule, randint=None):
             }
         )
     return attacks
+
+
+def build_character_sheet_model(character, get_rule, randint=None):
+    dnd_data = {}
+    dnd_data.update(empty_3r_data())
+    dnd_data.update(character.get("dnd3r", {}) if isinstance(character, dict) else {})
+    randint = randint or (lambda a, b: b)
+    final_stats, _adjustments, _details, _unresolved, race = dnd_final_stats(dnd_data, get_rule)
+    class_summary = calculate_class_summary(dnd_data, get_rule, randint=randint)
+    armor_summary = calculate_armor_summary(dnd_data, get_rule)
+    save_summary = calculate_save_summary(dnd_data, get_rule, randint=randint)
+    attacks = calculate_weapon_attacks(dnd_data, get_rule, randint=randint)
+    stored_hp = parse_int(dnd_data.get("hp"), 0)
+    hp = stored_hp if stored_hp > 0 else max(1, class_summary["hp"])
+    return {
+        "id": character.get("id", "") if isinstance(character, dict) else "",
+        "name": character.get("name", character.get("id", "")) if isinstance(character, dict) else "",
+        "race": race.get("name", dnd_data.get("race", "")) if race else "",
+        "classes": class_summary["classes"],
+        "level": sum(level for _rule_id, _name, level in class_summary["classes"]),
+        "stats": final_stats,
+        "mods": {key: stat_modifier(value) for key, value in final_stats.items()},
+        "hp": hp,
+        "calculated_hp": max(1, class_summary["hp"]),
+        "bab": class_summary["bab"],
+        "speed": race_speed(race) if race else 30,
+        "armor": armor_summary,
+        "saves": save_summary,
+        "attacks": attacks,
+        "wealth": calculate_wealth_summary(dnd_data, get_rule),
+        "source": dnd_data,
+    }
 
 
 def build_wealth_lines(data, get_rule):
@@ -507,7 +570,7 @@ def build_dnd_preview(data, get_rule):
 
 
 def empty_3r_data():
-    return {"race": "", "classes": [], "feats": [], "spells": [], "items": [], "skills": [], "wealth": 0}
+    return {"race": "", "classes": [], "feats": [], "spells": [], "items": [], "skills": [], "wealth": 0, "hp": 0}
 
 
 def build_3r_tasks(data, get_rule=None):

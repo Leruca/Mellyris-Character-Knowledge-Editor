@@ -171,14 +171,14 @@ class DirtyGuardMixin:
 
     def rule_type_for_tab(self, tab_index):
         rule_types = list(RULE_TYPES)
-        rule_start = 3
+        rule_start = 4
         rule_end = rule_start + len(rule_types)
         if rule_start <= tab_index < rule_end:
             return rule_types[tab_index - rule_start]
         return None
 
     def rule_tab_index(self, rule_type):
-        return 3 + list(RULE_TYPES).index(rule_type)
+        return 4 + list(RULE_TYPES).index(rule_type)
 
     def save_tab_form(self, tab_index):
         if tab_index == 0:

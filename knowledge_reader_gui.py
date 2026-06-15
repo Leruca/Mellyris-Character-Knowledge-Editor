@@ -16,6 +16,7 @@ from app.storage import StorageMixin
 from app.ui_entries import EntryUIMixin
 from app.ui_characters import CharacterUIMixin
 from app.ui_maps import MapUIMixin
+from app.ui_combat import CombatUIMixin
 from app.ui_output import OutputUIMixin
 from app.ui_rules import RuleUIMixin
 from app.ui_knowledge_selector import KnowledgeSelectorMixin
@@ -27,6 +28,7 @@ class KnowledgeApp(
     EntryUIMixin,
     CharacterUIMixin,
     MapUIMixin,
+    CombatUIMixin,
     OutputUIMixin,
     RuleUIMixin,
     KnowledgeSelectorMixin,
@@ -97,6 +99,7 @@ class KnowledgeApp(
         self.create_entry_tab()
         self.create_character_tab()
         self.create_map_tab()
+        self.create_combat_tab()
         self.create_rule_tabs()
         self.create_output_tab()
         ttk.Label(self, textvariable=self.status_var, anchor="w", padding=(8, 4)).grid(row=2, column=0, sticky="ew")

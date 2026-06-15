@@ -14,6 +14,7 @@ from app.dnd3r import (
     parse_class_line,
     parse_int,
     parse_race_adjustments,
+    roll_character_hp,
 )
 
 
@@ -200,6 +201,7 @@ class CharacterUIMixin:
         self.character_dnd_texts = {}
         self.character_dnd_stat_vars = {}
         self.character_dnd_wealth_vars = {}
+        self.character_dnd_hp_var = tk.StringVar(value="0")
 
         self.character_dnd_toggle_button = ttk.Button(panel, text="隐藏 DND 面板", command=self.toggle_character_dnd_panel)
         self.character_dnd_toggle_button.grid(row=0, column=0, sticky="ew", pady=(0, 6))
@@ -249,6 +251,13 @@ class CharacterUIMixin:
             ttk.Entry(stats_frame, textvariable=var, width=6).grid(row=index // 3 * 2 + 1, column=index % 3, sticky="ew", padx=2, pady=(0, 4))
             self.character_dnd_stat_vars[key] = var
         ttk.Button(stats_frame, text="随机生成属性", command=self.randomize_character_stats).grid(row=4, column=0, columnspan=3, sticky="ew", pady=(4, 0))
+
+        hp_frame = ttk.Frame(stats_frame)
+        hp_frame.grid(row=5, column=0, columnspan=3, sticky="ew", pady=(4, 0))
+        hp_frame.columnconfigure(1, weight=1)
+        ttk.Label(hp_frame, text="HP").grid(row=0, column=0, sticky="w", padx=(0, 4))
+        ttk.Entry(hp_frame, textvariable=self.character_dnd_hp_var, width=8).grid(row=0, column=1, sticky="ew", padx=(0, 4))
+        ttk.Button(hp_frame, text="随机生成 HP", command=self.randomize_character_hp).grid(row=0, column=2, sticky="e")
 
         ttk.Label(self.character_dnd_body, text="种族引用 ID").grid(row=1, column=0, sticky="w", pady=(4, 1))
         self.character_dnd_race_var = tk.StringVar()
@@ -377,6 +386,12 @@ class CharacterUIMixin:
             var.set(str(sum(rolls[1:])))
         self.refresh_character_dnd_preview()
 
+    def randomize_character_hp(self):
+        data = self.read_character_dnd_panel()
+        result = roll_character_hp(data, self.get_rule, random.randint)
+        self.character_dnd_hp_var.set(str(result["hp"]))
+        self.refresh_character_dnd_preview()
+
     def load_character_dnd_panel(self, ch):
         if not hasattr(self, "character_dnd_texts"):
             return
@@ -384,6 +399,7 @@ class CharacterUIMixin:
         stats = data.get("stats", {})
         for key, var in self.character_dnd_stat_vars.items():
             var.set(str(stats.get(key, "10")))
+        self.character_dnd_hp_var.set(str(data.get("hp", 0) or 0))
         self.set_money_fields(self.character_dnd_wealth_vars, data.get("wealth", 0))
         self.character_dnd_race_var.set(data.get("race", ""))
         for key, text in self.character_dnd_texts.items():
@@ -401,6 +417,7 @@ class CharacterUIMixin:
             return self.empty_3r_data()
         data = {
             "stats": {key: self.parse_int(var.get(), 10) for key, var in self.character_dnd_stat_vars.items()},
+            "hp": self.parse_int(self.character_dnd_hp_var.get(), 0),
             "wealth": self.read_money_fields(self.character_dnd_wealth_vars),
             "race": self.character_dnd_race_var.get().strip(),
         }
