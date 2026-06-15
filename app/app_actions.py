@@ -123,11 +123,11 @@ class AppActionsMixin:
     def validate_refs(self):
         if not self.sync_current_form():
             return
-        result = validate_workspace(self.data, self.parse_int)
+        result = validate_workspace(self.data, self.parse_int, self.rules_data)
         saved_files = self.save_data(only_changed=True)
         self.refresh_all()
         title, message = build_validation_report(result, saved_files)
-        if result.problems:
+        if result.problems or result.warnings:
             messagebox.showwarning(title, message)
         else:
             messagebox.showinfo(title, message)

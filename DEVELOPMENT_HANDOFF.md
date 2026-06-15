@@ -27,6 +27,124 @@ The application code should only contain logic, UI behavior, schema handling, an
 
 If a new feature needs files that users can swap, edit, import, export, or carry between releases, put those files in a dedicated subfolder of `knowledge_base/`.
 
+## Product Goals
+
+Current goal: improve the DND rules support so the app can automatically generate a usable character sheet from the character data and rule references.
+
+Long-term goal: evolve the project toward an automatically running DND tabletop simulation tool that can connect to an API-driven narrator or game master. The API should be able to describe scenes, adjudicate actions, reference the knowledge base, and use the generated character sheets/rules data as structured state.
+
+When adding DND features, prefer structured data that can later be consumed by automation or an API. Avoid storing important rules only as display text if the value may be needed for calculation, validation, simulation, or prompt/context generation later.
+
+Before building the turn-based combat system, add a square-grid map simulator. It must support mouse zoom/pan, visible square cells, terrain data, and enough token placement state for later combat movement/range rules.
+
+Data structure bloat rule:
+
+- Store user input and references; calculate derived values at runtime.
+- Add structured fields only when the program will read them for calculation, validation, simulation, or API context.
+- Keep descriptive prose in normal text fields instead of putting it into machine JSON.
+- Avoid adding many speculative sub-objects before the matching system exists.
+- Rule flat fields may remain for readability/backward compatibility, but automation should treat `rules` as the source of truth when present.
+
+Long-term DND automation order:
+
+1. Normalize rule and character data.
+2. Complete automatic character sheet calculation.
+3. Add the square-grid map simulator with terrain.
+4. Add dice/check/action execution.
+5. Add turn order and combat state.
+6. Add rule-checked NPC/player automation.
+7. Add API narration/GM behavior on top of local rules.
+
+## DND Rule Schema Direction
+
+Rule files keep their old flat fields for display and backward compatibility, but automation should prefer the optional `rules` object.
+
+Current rule folders under `knowledge_base/rules/`:
+
+- `races`
+- `classes`
+- `feats`
+- `spells`
+- `items`
+- `skills`
+
+Compatibility rule:
+
+1. Read structured values from `rule["rules"]` first.
+2. Fall back to old flat fields such as `hitDie`, `bab`, `skillPoints`, `abilityAdjustments`, `price`, and `weight`.
+3. Keep flat fields human-readable; put machine-critical data into `rules`.
+
+Current structured examples:
+
+```json
+{
+  "class": {
+    "hitDie": "d8",
+    "bab": "medium",
+    "saves": {"fort": "good", "ref": "poor", "will": "poor"},
+    "skillPointsPerLevel": 2,
+    "classSkills": [],
+    "proficiencies": [],
+    "featuresByLevel": {},
+    "spellcasting": {}
+  }
+}
+```
+
+```json
+{
+  "race": {
+    "abilityAdjustments": {"str": 0, "dex": 0, "con": 0, "int": 0, "wis": 0, "cha": 0},
+    "size": "medium",
+    "speedFt": 30,
+    "languages": [],
+    "traits": [],
+    "vision": "",
+    "favoredClass": ""
+  }
+}
+```
+
+```json
+{
+  "item": {
+    "kind": "",
+    "priceCopper": 0,
+    "weightLb": 0,
+    "slot": "",
+    "weapon": {"damage": "", "critical": "", "range": "", "attackAbility": "", "enhancement": 0},
+    "armor": {"armorBonus": 0, "shieldBonus": 0, "maxDex": "", "checkPenalty": 0},
+    "effects": []
+  }
+}
+```
+
+The calculation layer is `app/dnd_rules.py` plus `app/dnd3r.py`. Keep parsing/compatibility helpers out of UI files.
+
+Current DND sheet features:
+
+- `app/dnd3r.py` builds a character-sheet-style summary, not only a reference checklist.
+- Character DND data supports `race`, `classes`, `feats`, `spells`, `items`, `skills`, `wealth`, and `stats`.
+- Skills are stored like item/class references: `rule.skill.listen 4` means 4 ranks.
+- Equipment summaries read `rules.item.kind`.
+  - `weapon` reads `rules.item.weapon.damage`, `critical`, `range`, `attackAbility`, and `enhancement`.
+  - `armor` reads `rules.item.armor.armorBonus`, `shieldBonus`, `maxDex`, and `checkPenalty`.
+- Combat summary currently calculates final saves, AC/touch AC/flat-footed AC, weapon attack bonuses, armor check penalties, and skill totals.
+- Rule tabs have:
+  - automatic structured-rule generation/merge when saving a single rule
+  - structure warnings in overall validation
+  - advanced tools for manual single generation, batch generation, and structure report
+- Batch generation is all-or-nothing: if any rule cannot be parsed, no rules are written.
+
+Migration goal:
+
+- The structured-rule generation buttons are transitional migration/debug tools.
+- Long term, rule editing should move toward automatic handling:
+  - saving a single rule should automatically generate or merge structured `rules` when possible
+  - validation should automatically report missing or unparseable structured fields
+  - batch/manual generation buttons should eventually be hidden behind a debug mode or removed
+- Current state: manual generation/report buttons are hidden under the rule tab's `高级工具` button. Keep them there until automatic handling is stable enough to remove them.
+
 ## Git Rules
 
 - Do not commit `knowledge_base/`.

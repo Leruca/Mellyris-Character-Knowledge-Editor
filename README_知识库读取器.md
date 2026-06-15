@@ -150,3 +150,51 @@ knowledge_base/
 Old top-level `rules/` folders are still read as a compatibility fallback when `knowledge_base/rules/` has no rule files.
 
 At this stage the tab layout and fixed-field editors are provided first. Large-scale rule table import can be added later.
+
+## Structured DND Rules
+
+Flat rule fields are still supported for old data and display, but new automation reads `rules` first.
+
+Examples:
+
+```json
+{
+  "id": "rule.class.fighter",
+  "type": "classes",
+  "name": "Fighter",
+  "hitDie": "d10",
+  "bab": "high",
+  "skillPoints": "2",
+  "rules": {
+    "class": {
+      "hitDie": "d10",
+      "bab": "high",
+      "saves": {"fort": "good", "ref": "poor", "will": "poor"},
+      "skillPointsPerLevel": 2,
+      "classSkills": [],
+      "proficiencies": [],
+      "featuresByLevel": {}
+    }
+  }
+}
+```
+
+```json
+{
+  "id": "rule.item.long_sword",
+  "type": "items",
+  "name": "Long Sword",
+  "price": 1500,
+  "weight": 4,
+  "rules": {
+    "item": {
+      "kind": "weapon",
+      "priceCopper": 1500,
+      "weightLb": 4,
+      "weapon": {"damage": "1d8", "critical": "19-20/x2", "range": ""}
+    }
+  }
+}
+```
+
+The current calculation uses structured race ability adjustments, class hit die/BAB/saves/skill points/class skills, and item price/weight. Missing structured data falls back to the old flat fields.

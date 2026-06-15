@@ -1,4 +1,5 @@
 from app.constants import RULE_TYPES
+from app.dnd_rules import rule_json_template
 from app.text_utils import slugify
 
 
@@ -16,6 +17,8 @@ def normalize_rule_form_data(rule_type, data):
     data["id"] = data.get("id") or f"rule.{rule_type}.{slugify(data.get('name', 'new'))}"
     data["name"] = data.get("name") or data["id"]
     data["category"] = data.get("category") or default_rule_category(rule_type)
+    if not isinstance(data.get("rules"), dict):
+        data["rules"] = {}
     return data
 
 
@@ -37,9 +40,11 @@ def create_rule_item(rules_data, rule_type, category=None, name="新条目"):
         "name": name,
         "category": category or default_rule_category(rule_type),
         "source": "",
+        "rules": rule_json_template(rule_type),
     }
     for key, _label, _kind in RULE_TYPES[rule_type]["fields"]:
-        rule.setdefault(key, "")
+        if key != "rules":
+            rule.setdefault(key, "")
     rules_data.setdefault("rules", []).append(rule)
     return rule
 

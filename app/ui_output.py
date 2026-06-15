@@ -42,6 +42,7 @@ class OutputUIMixin:
             ("专长", "feats", 4),
             ("魔法", "spells", 5),
             ("物品", "items", 5),
+            ("技能", "skills", 5),
         ]
         row = 0
         for label, key, height in specs:

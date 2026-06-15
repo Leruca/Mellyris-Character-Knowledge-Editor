@@ -332,10 +332,26 @@ class CharacterUIMixin:
             ),
         ).grid(row=11, column=1, sticky="nw", padx=(4, 0))
 
+        ttk.Label(self.character_dnd_body, text="技能引用 ID + 级数（每行一个）").grid(row=12, column=0, sticky="w", pady=(4, 1))
+        self.character_dnd_texts["skills"] = self.create_small_text(self.character_dnd_body, 13, 4)
+        ttk.Button(
+            self.character_dnd_body,
+            text="选择技能",
+            command=lambda: self.select_text_references(
+                "选择技能",
+                self.character_dnd_texts["skills"],
+                kinds={"rules"},
+                rule_types={"skills"},
+                line_formatter=lambda item_id, existing=None, value="1": f"{item_id} {value}",
+                per_item_label="级数",
+                default_value="1",
+            ),
+        ).grid(row=13, column=1, sticky="nw", padx=(4, 0))
+
         self.character_dnd_preview = tk.Text(self.character_dnd_body, wrap="word", height=8)
-        self.character_dnd_preview.grid(row=12, column=0, sticky="nsew", pady=(8, 4))
+        self.character_dnd_preview.grid(row=14, column=0, sticky="nsew", pady=(8, 4))
         buttons = ttk.Frame(self.character_dnd_body)
-        buttons.grid(row=13, column=0, sticky="ew")
+        buttons.grid(row=15, column=0, sticky="ew")
         ttk.Button(buttons, text="刷新引用预览", command=self.refresh_character_dnd_preview).pack(side="left", padx=2)
         bind_dnd_mousewheel(self.character_dnd_body)
 

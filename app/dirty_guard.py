@@ -2,6 +2,7 @@ import json
 from tkinter import messagebox
 
 from app.constants import RULE_TYPES
+from app.grid_map import normalize_grid_data
 
 
 class DirtyGuardMixin:
@@ -145,7 +146,10 @@ class DirtyGuardMixin:
             return self.map_form_snapshot()
         rule_type = self.rule_type_for_tab(tab_index)
         if rule_type:
-            return self.rule_form_snapshot(rule_type)
+            try:
+                return self.rule_form_snapshot(rule_type)
+            except ValueError:
+                return {"__invalid_rule_form__": True}
         return None
 
     def tab_saved_snapshot(self, tab_index):
@@ -341,6 +345,7 @@ class DirtyGuardMixin:
             "level": level,
             "description": self.map_description.get("1.0", "end").strip(),
             "relatedCharacters": self.split_list(self.map_vars["relatedCharacters"].get()),
+            "grid": normalize_grid_data(getattr(self, "current_map_grid", {})),
         }
 
     def map_item_snapshot(self, item):
@@ -352,6 +357,7 @@ class DirtyGuardMixin:
             "level": item.get("level", 1),
             "description": item.get("description", ""),
             "relatedCharacters": item.get("relatedCharacters", []),
+            "grid": normalize_grid_data(item.get("grid", {})),
         }
 
     def rule_form_snapshot(self, rule_type):
@@ -362,5 +368,7 @@ class DirtyGuardMixin:
     def rule_item_snapshot(self, rule_type, item):
         keys = ["id"] + [key for key, _label, _kind in RULE_TYPES[rule_type]["fields"]]
         data = {key: item.get(key, "") for key in keys}
+        if not isinstance(data.get("rules"), dict):
+            data["rules"] = {}
         data["type"] = rule_type
         return data

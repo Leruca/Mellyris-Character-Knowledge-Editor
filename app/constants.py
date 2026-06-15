@@ -7,6 +7,7 @@ LEGACY_DATA_FILE = Path("knowledge_base.json")
 ENTRY_DIR_NAME = "entries"
 CHARACTER_DIR_NAME = "characters"
 MAP_DIR_NAME = "maps"
+
 RULE_TYPES = {
     "races": {
         "label": "种族",
@@ -16,8 +17,9 @@ RULE_TYPES = {
             ("source", "来源", "entry"),
             ("abilityAdjustments", "属性调整", "entry"),
             ("size", "体型", "entry"),
-            ("speed", "速度", "entry"),
+            ("speed", "速度/尺", "entry"),
             ("languages", "语言", "entry"),
+            ("rules", "结构化规则 JSON", "json"),
             ("description", "描述", "text"),
         ],
     },
@@ -30,7 +32,8 @@ RULE_TYPES = {
             ("hitDie", "生命骰", "entry"),
             ("bab", "BAB", "entry"),
             ("saves", "豁免", "entry"),
-            ("skillPoints", "技能点", "entry"),
+            ("skillPoints", "技能点/级", "entry"),
+            ("rules", "结构化规则 JSON", "json"),
             ("description", "描述", "text"),
         ],
     },
@@ -41,6 +44,7 @@ RULE_TYPES = {
             ("category", "分类", "entry"),
             ("source", "来源", "entry"),
             ("prerequisites", "前置条件", "entry"),
+            ("rules", "结构化规则 JSON", "json"),
             ("benefit", "效果", "text"),
             ("description", "描述", "text"),
         ],
@@ -57,6 +61,7 @@ RULE_TYPES = {
             ("range", "距离", "entry"),
             ("duration", "持续时间", "entry"),
             ("savingThrow", "豁免", "entry"),
+            ("rules", "结构化规则 JSON", "json"),
             ("description", "描述", "text"),
         ],
     },
@@ -69,10 +74,25 @@ RULE_TYPES = {
             ("price", "价格", "entry"),
             ("weight", "重量/磅", "entry"),
             ("slot", "装备部位", "entry"),
+            ("rules", "结构化规则 JSON", "json"),
+            ("description", "描述", "text"),
+        ],
+    },
+    "skills": {
+        "label": "技能",
+        "fields": [
+            ("name", "名称", "entry"),
+            ("category", "分类", "entry"),
+            ("source", "来源", "entry"),
+            ("ability", "关键属性", "entry"),
+            ("trainedOnly", "需受训", "entry"),
+            ("armorCheckPenalty", "受防具检定减值", "entry"),
+            ("rules", "结构化规则 JSON", "json"),
             ("description", "描述", "text"),
         ],
     },
 }
+
 CORE_CHARACTER_KEYS = {
     "id",
     "name",
@@ -94,6 +114,7 @@ CORE_CHARACTER_KEYS = {
     "misunderstandings",
     "dnd3r",
 }
+
 CORE_MAP_KEYS = {
     "id",
     "name",
@@ -101,4 +122,5 @@ CORE_MAP_KEYS = {
     "level",
     "description",
     "relatedCharacters",
+    "grid",
 }
